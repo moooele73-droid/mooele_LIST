@@ -71,7 +71,7 @@ select{font:inherit;font-size:15px;min-height:36px;padding:4px 8px;border:1px so
 <body>
 <header>
   <h1>整外病人清單</h1>
-  <p>貼上病歷 → 自動整理成表格 → 匯出 Excel　<span style="opacity:.7">v8</span></p>
+  <p>貼上病歷 → 自動整理成表格 → 匯出 Excel　<span style="opacity:.7">v9</span></p>
   <span class="badge" title="本頁以 Content-Security-Policy 封鎖所有網路連線">離線運作・資料不離開這台電腦</span>
 </header>
 <main>
@@ -79,13 +79,13 @@ select{font:inherit;font-size:15px;min-height:36px;padding:4px 8px;border:1px so
     <div>
       <textarea id="src" placeholder="把 Admission note、Progress note、檢驗報告貼在這裡。&#10;一次貼多位病人時，病人之間用一行 === 隔開（或每位都有「病歷號：」也會自動分開）。"></textarea>
       <div class="bar">
+        <label>這段病歷屬於 <select id="target"></select></label>
         <button class="pri" id="parse">解析並加入表格</button>
         <button id="clearSrc">清空貼上區</button>
         <button id="demo">載入虛構範例</button>
       </div>
       <div class="pick">
-        <div class="bar" style="margin:4px 0"><b>手動填入：</b>在上方反白一段文字，選病人，再點欄位
-          <select id="target"></select></div>
+        <div class="bar" style="margin:4px 0"><b>手動填入：</b>在上方反白一段文字，再點欄位（填給「這段病歷屬於」選的病人）</div>
         <div class="pickbtns" id="pickbtns"></div>
       </div>
     </div>
@@ -518,25 +518,45 @@ function render(){
   $('tbl').tBodies[0].innerHTML=rows.length?rows.map((r,i)=>`<tr data-i="${i}"><td class="act"><button data-a="up" aria-label="上移">↑</button> <button data-a="dn" aria-label="下移">↓</button> <button data-a="del" aria-label="刪除" class="warn">✕</button></td>${cs.map(c=>cellHtml(c,r)).join('')}</tr>`).join('')
     :`<tr><td class="empty" colspan="${cs.length+1}">還沒有病人。把病歷貼到上方，按「解析並加入表格」；或先按「載入虛構範例」試試看。</td></tr>`;
   $('count').textContent=rows.length?`共 ${rows.length} 位病人`:'';
-  const ti=lastRow?rows.indexOf(lastRow):-1;
-  $('target').innerHTML=rows.map((r,i)=>`<option value="${i}" ${i===ti?'selected':''}>${esc([r.bed,r.name||r.mrn].filter(Boolean).join(' ')||'病人 '+(i+1))}</option>`).join('')+`<option value="new" ${ti<0?'selected':''}>＋新病人</option>`;
+  const prev=$('target').value,lab=r=>[r.bed,r.name||r.mrn].filter(Boolean).join(' ');
+  $('target').innerHTML=`<option value="auto">自動判斷（依病歷號／床號／姓名）</option>`+rows.map((r,i)=>`<option value="${i}">${esc(lab(r)||'病人 '+(i+1))}</option>`).join('')+`<option value="new">＋新病人</option>`;
+  $('target').value=[...$('target').options].some(o=>o.value===prev)?prev:'auto';
   $('pickbtns').innerHTML=COLS.filter(c=>!c.auto).map(c=>`<button data-k="${c.key}">${esc(c.label.replace(/[（(].*$/,'').trim())}</button>`).join('');
 }
-function merge(list){
-  let add=0,upd=0;
+/* 判斷是不是同一位病人：病歷號 → 床號 → 姓名（忽略空白、連字號、開頭的 0） */
+const nid=s=>String(s||'').toUpperCase().replace(/[\s\-_.:/]/g,'').replace(/^0+/,'');
+const nbed=s=>String(s||'').toUpperCase().replace(/[\s\-_.:/]/g,'');
+const bedEq=(a,b)=>{a=nbed(a);b=nbed(b);if(!a||!b)return false;if(a===b)return true;const [x,y]=a.length<b.length?[a,b]:[b,a];return x.length>=3&&y.endsWith(x)};
+function findMatch(n){
+  if(n.mrn){const m=rows.find(r=>r.mrn&&nid(r.mrn)===nid(n.mrn));if(m)return m}
+  const ok=r=>!(n.mrn&&r.mrn);   // 兩邊都有病歷號卻不同 → 一定是不同人（例如同一床換了新病人）
+  if(n.bed){const m=rows.filter(r=>ok(r)&&bedEq(r.bed,n.bed));if(m.length===1)return m[0]}
+  if(n.name&&!/[xXＯ○*＊]/.test(n.name)){const m=rows.filter(r=>ok(r)&&(r.name||'').trim()===n.name.trim());if(m.length===1)return m[0]}
+  return null;
+}
+function apply(ex,n){for(const k in n)if(n[k]&&!(['mrn','bed','name'].includes(k)&&ex[k]))ex[k]=n[k]}
+function merge(list,forced){
+  let add=0,upd=0,skip=0;
   for(const n of list){
-    const key=n.mrn?['mrn',n.mrn]:n.name?['name',n.name]:null;
-    const ex=key&&rows.find(r=>(r[key[0]]||'').trim()===key[1].trim());
-    if(ex){for(const k in n)if(n[k])ex[k]=n[k];upd++;lastRow=ex}else{rows.push(lastRow={...n});add++}
+    const ex=forced||findMatch(n);
+    if(ex){apply(ex,n);upd++;lastRow=ex}
+    else if(n.mrn||n.bed||n.name){rows.push(lastRow={...n});add++}
+    else skip++;
   }
-  return [add,upd];
+  return [add,upd,skip];
 }
 $('parse').onclick=()=>{
   const t=$('src').value;if(!t.trim())return toast('貼上區是空的');
-  const list=parseRecords(t,today(),labs().map(c=>({key:c.key,parts:c.parts})));
+  let list=parseRecords(t,today(),labs().map(c=>({key:c.key,parts:c.parts})));
   if(!list.length)return toast('沒有抓到任何病人。可以改用下方「手動填入」，或把這段文字（換成假資料）傳給開發者調整格式');
-  const [a,u]=merge(list);render();
-  toast(`新增 ${a} 位、更新 ${u} 位。請核對表格內容是否正確`);
+  const v=$('target').value;let forced=null;
+  if(v==='new'){forced=null;rows.push(lastRow={});forced=lastRow}
+  else if(v!=='auto')forced=rows[+v];
+  if(forced&&list.length>1){if(v==='new')rows.pop();return toast(`這段抓到 ${list.length} 位病人，指定病人時一次只能貼一位；請改成「自動判斷」`)}
+  if(forced&&list.length===1)list=[Object.fromEntries(Object.entries(list[0]).filter(([k])=>v==='new'||!['mrn','bed','name'].includes(k)||!forced[k]))];
+  const [a,u,sk]=merge(list,forced);$('target').value='auto';render();
+  if(forced)return toast(`已更新到「${[forced.bed,forced.name||forced.mrn].filter(Boolean).join(' ')||'新病人'}」`);
+  toast(`新增 ${a} 位、更新 ${u} 位${sk?`；有 ${sk} 段找不到是哪位病人（沒有病歷號／床號／姓名），請在「這段病歷屬於」選病人後再按一次`:'。請核對表格內容'}`);
 };
 $('pickbtns').addEventListener('mousedown',e=>e.preventDefault());
 $('pickbtns').addEventListener('click',e=>{
@@ -544,12 +564,11 @@ $('pickbtns').addEventListener('click',e=>{
   const t=$('src'),txt=cleanText(t.value.slice(t.selectionStart,t.selectionEnd)).trim();
   if(!txt)return toast('請先在貼上區反白要填入的文字');
   let r;const v=$('target').value;
-  if(v==='new'){r={};rows.push(r)}else r=rows[+v];
+  if(v==='new'){r={};rows.push(r)}else if(v==='auto'){if(!lastRow)return toast('請先在「這段病歷屬於」選病人');r=lastRow}else r=rows[+v];
   const c=COLS.find(c=>c.key===b.dataset.k);
   r[c.key]=['admit','dcdate','opdate'].includes(c.key)&&normDate(txt,today())?normDate(txt,today()).replace(/-/g,'/'):txt;
-  lastRow=r;render();toast(`已填入「${c.label}」`);
+  lastRow=r;render();$('target').value=String(rows.indexOf(r));toast(`已填入「${c.label}」→ ${[r.bed,r.name||r.mrn].filter(Boolean).join(' ')||'新病人'}`);
 });
-$('target').onchange=e=>{lastRow=e.target.value==='new'?null:rows[+e.target.value]};
 $('clearSrc').onclick=()=>{$('src').value=''};
 $('demo').onclick=()=>{
   $('src').value=`床號：12A-05  病歷號：0000001  病人姓名：測試甲
