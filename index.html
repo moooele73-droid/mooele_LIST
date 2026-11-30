@@ -34,7 +34,7 @@ button:hover{filter:brightness(.96)}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 .bar .sp{flex:1}
 .bar label{display:flex;gap:6px;align-items:center;font-size:14px;white-space:nowrap}
-input[type=date],input[type=text]{font:inherit;font-size:15px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:36px}
+input[type=date],input[type=text],input[type=password]{font:inherit;font-size:15px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:36px}
 details.cols{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0;background:var(--card)}
 details.cols summary{cursor:pointer;font-weight:600}
 .colgrid{margin:8px 0}
@@ -54,6 +54,12 @@ td.hot{color:var(--hot);font-weight:600;background:var(--hotbg)}
 td.act{white-space:nowrap;padding:4px}
 td.act button{min-height:30px;padding:2px 8px;font-size:13px}
 .w-s{min-width:70px}.w-m{min-width:120px}.w-l{min-width:240px}.w-lab{min-width:64px}
+.pick{border:1px dashed var(--line);border-radius:8px;padding:6px 10px;margin-top:4px;font-size:14px}
+.pickbtns{display:flex;flex-wrap:wrap;gap:6px}
+.pickbtns button{min-height:32px;padding:3px 10px;font-size:13px}
+select{font:inherit;font-size:15px;min-height:36px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.sync{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--card)}
+.hint{font-size:13px;color:var(--mute);white-space:normal}
 .empty{padding:40px 16px;text-align:center;color:var(--mute)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw}
 .toast.on{opacity:1}
@@ -77,6 +83,11 @@ td.act button{min-height:30px;padding:2px 8px;font-size:13px}
         <button id="clearSrc">清空貼上區</button>
         <button id="demo">載入虛構範例</button>
       </div>
+      <div class="pick">
+        <div class="bar" style="margin:4px 0"><b>手動填入：</b>在上方反白一段文字，選病人，再點欄位
+          <select id="target"></select></div>
+        <div class="pickbtns" id="pickbtns"></div>
+      </div>
     </div>
     <div class="side">
       <div><b>會自動抓的內容</b>
@@ -86,6 +97,7 @@ td.act button{min-height:30px;padding:2px 8px;font-size:13px}
           <li>抽血：「WBC 12.3」「K 3.1 L」這類「項目＋數值」寫法，H／L／* 標記會一起保留並標紅</li>
           <li>Culture、Antibiotics、Pain control、預計檢查、預計手術、Wound</li>
         </ul></div>
+      <div><b>一次貼多位病人</b>：可以直接貼 HIS 的病人列表（一列一位），或每位病人的病歷前面都有「病歷號」「床號」；都沒有的話，在病人之間加一行 <code>===</code>。</div>
       <div>同一病歷號再貼一次＝<b>更新</b>那位病人（例如只貼今天的抽血報告），不會重複新增。</div>
     </div>
   </section>
@@ -95,6 +107,15 @@ td.act button{min-height:30px;padding:2px 8px;font-size:13px}
     <button id="copy">複製表格（可直接貼進 Excel）</button>
     <label class="btn" style="display:inline-flex;align-items:center">匯入之前的 Excel<input type="file" id="imp" accept=".xlsx" hidden></label>
     <button id="sort">依床號排序</button>
+  </div>
+  <div class="bar sync">
+    <b>加密同步</b>
+    <input type="password" id="pw" placeholder="密碼（兩台裝置要輸入一樣的）" autocomplete="new-password" style="width:min(260px,100%)">
+    <button id="encOut">加密匯出</button>
+    <label class="btn" style="display:inline-flex;align-items:center">加密匯入<input type="file" id="encIn" hidden></label>
+    <span class="hint">加密後的 .enc 檔可用雲端或 LINE 傳到另一台裝置，沒有密碼無法打開。密碼忘了就救不回來。</span>
+  </div>
+  <div class="bar">
     <span class="sp"></span>
     <label>今天 <input type="date" id="today"></label>
     <label><input type="checkbox" id="mask"> 匯出時遮蔽姓名</label>
@@ -123,8 +144,9 @@ const INLINE={
   name:'病人姓名|病患姓名|姓名|Patient\\s*name|Name',
   sex:'性別|Sex|Gender',
   age:'年齡|Age',
-  admit:'住院日期|入院日期|入院日|Admission\\s*date|Adm\\.?\\s*date|Admission|入院',
+  admit:'住院日期\\s*[/／]\\s*住院天數|住院日期|入院日期|入院日|Admission\\s*date|Adm\\.?\\s*date|Admission|入院',
   dcdate:'預計出院日期|預計出院日|預計出院|Expected\\s*discharge(?:\\s*date)?|Estimated\\s*discharge(?:\\s*date)?|EDD',
+  vs:'主治醫師|主治醫生|主治|Attending\\s*physician|Attending|VS',
   opdate:'手術日期|手術日|OP\\s*date|Op\\.\\s*date|Operation\\s*date|Date\\s*of\\s*operation'
 };
 const BLOCK={
@@ -140,10 +162,11 @@ const BLOCK={
   todo:'治療計畫|計畫|Plan|To-?do|待辦|P'
 };
 const APPEND=new Set(['wound','culture']);   // 這些欄位遇到多行標題會合併並保留標題
-const STOP=/^\s*(?:[#*•·\-]+\s*)?[【\[]?\s*(?:Chief\s*complaints?|CC|Present\s*illness|HPI|PI|History|Physical\s*exam(?:ination)?|PE|Lab(?:oratory)?(?:\s*data)?(?:\s*[(（][^)）]*[)）])?|檢驗報告|Imaging|Vital\s*signs?|V\/S|Subjective|Objective|S|O|主訴|現病史|病史|身體檢查|理學檢查|檢驗|檢查|生命徵象|Hospital\s*course|Course|主治(?:醫師)?|VS)\s*[】\]]?\s*(?:[:：]|$)/i;
+const STOP=/^\s*(?:[#*•·\-]+\s*)?[【\[]?\s*(?:Chief\s*complaints?|CC|Present\s*illness|HPI|PI|History|Physical\s*exam(?:ination)?|PE|Lab(?:oratory)?(?:\s*data)?(?:\s*[(（][^)）]*[)）])?|檢驗報告|Imaging|Vital\s*signs?|V\/S|Subjective|Objective|S|O|主訴|現病史|病史|身體檢查|理學檢查|檢驗|檢查|生命徵象|Hospital\s*course|Course)\s*[】\]]?\s*(?:[:：]|$)/i;
 const ALL_LABELS=Object.values(INLINE).concat(Object.values(BLOCK)).join('|');
 const ANY_LABEL=new RegExp('(?:^|[\\s|,，;；(（\\[【])(?:'+ALL_LABELS+')\\s*[】\\]]?\\s*[:：]','i');
-const LINE_INLINE=new RegExp('^\\s*(?:'+Object.values(INLINE).join('|')+')\\s*[:：]','i');
+const LONE_LABEL=new RegExp('^\\s*(?:'+ALL_LABELS+')\\s*[:：]?\\s*$','i');
+const LINE_INLINE=new RegExp('^\\s*(?:'+Object.values(INLINE).join('|')+')\\s*(?:[:：]|\\t|$)','i');
 const BLOCK_RE=Object.entries(BLOCK).map(([k,a])=>[k,new RegExp('^\\s*(?:[#*•·\\-]+\\s*)?[【\\[(（]?\\s*(?:'+a+')\\s*[】\\])）]?\\s*(?:[:：]|$)\\s*(.*)$','i')]);
 const reEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const FLAG_RE=/(\*|↑|↓|(?<![A-Za-z])[HL](?![A-Za-z]))/;
@@ -198,14 +221,26 @@ function parseLabs(text,labs){
   return r;
 }
 function isLabLine(line,labs){
-  let n=0;for(const L of labs||[])for(const [,al] of L.parts)if(findLab(line,al)&&++n>=2)return true;
+  let n=0;for(const L of labs||[])for(const [,al] of L.parts){
+    if(new RegExp('^\\s*(?:'+al+')(?![A-Za-z])\\s*[:：=]?\\s*[<>]?\\d','i').test(line))return true;
+    if(findLab(line,al)&&++n>=2)return true;
+  }
   return false;
 }
 function parseOne(text,today,labs){
   const r={};
   for(const [k,a] of Object.entries(INLINE)){
-    const re=new RegExp('(?:^|[\\s|,，;；(（\\[【])(?:'+a+')\\s*[】\\]]?\\s*[:：]\\s*([^\\n]*)','i');
-    const x=text.match(re);if(x){const v=cutValue(x[1]);if(v)r[k]=v}
+    const re=new RegExp('(?:^|[\\s|,，;；(（\\[【])(?:'+a+')[ \\u3000]*[】\\]]?[ \\u3000]*(?:[:：]|\\t)[ \\t\\u3000]*([^\\n]*)','i');
+    const x=text.match(re);if(x){const v=cutValue(x[1]);if(v){r[k]=v;continue}}
+    // 「病歷號 0000123」這種只用空白隔開、內容是數字的寫法
+    if(['mrn','bed','age','admit','dcdate','opdate'].includes(k)){
+      const z=text.match(new RegExp('(?:^|[\\s|,，;；(（\\[【])(?:'+a+')[ \\u3000]+([A-Za-z]?\\d[\\w\\/\\-.]*)','i'));
+      if(z){r[k]=z[1];continue}
+    }
+    // 標題自己一行、內容在下一行（網頁表格複製常見）
+    const lone=new RegExp('^[ \\t\\u3000]*(?:'+a+')[ \\t\\u3000]*[:：]?[ \\t\\u3000]*$','im');
+    const y=lone.exec(text);
+    if(y){const nx=text.slice(y.index+y[0].length).split(/\r?\n/).map(l=>l.trim()).find(l=>l);if(nx&&!ANY_LABEL.test(' '+nx)&&!LONE_LABEL.test(nx))r[k]=cutValue(nx)}
   }
   const lines=text.split(/\r?\n/);let cur=null;const blocks={};
   for(const raw of lines){
@@ -221,19 +256,60 @@ function parseOne(text,today,labs){
     if(cur&&cur.length<12)cur.push(line.trim());
   }
   for(const k in blocks)if(blocks[k].length)r[k]=blocks[k].join('\n');
-  if(!r.age){const x=text.match(/(\d{1,3})\s*(?:y\/o|y\.o\.|yo|歲|-?\s*year-?\s*old)/i);if(x)r.age=x[1]}
+  Object.assign(r,parseLabs(text,labs||[]));
+  return finalize(r,text,today);
+}
+const sexOf=s=>{s=String(s||'').replace(/[^A-Za-z\u4e00-\u9fff]/g,'');return /^(f|female|woman|女)/i.test(s)?'女':/^(m|male|man|男)/i.test(s)?'男':''};
+function finalize(r,text,today){
+  if(r.agesex){if(!r.age)r.age=r.agesex;if(!r.sex)r.sex=r.agesex.replace(/\d+/g,'');delete r.agesex}
+  if(!r.age){const x=(text||'').match(/(\d{1,3})\s*(?:y\/o|y\.o\.|yo|歲|-?\s*year-?\s*old)/i);if(x)r.age=x[1]}
   else{const x=r.age.match(/\d{1,3}/);if(x)r.age=x[0]}
-  const sx=(r.sex||'')+' '+(r.sex?'':text.slice(0,600));
-  if(/female|woman|女/i.test(sx))r.sex='女';else if(/\bmale\b|\bman\b|男|^\s*M\b/i.test(sx))r.sex='男';
-  else if(/^\s*F\b/i.test(r.sex||''))r.sex='女';
+  if(r.sex)r.sex=sexOf(r.sex)||r.sex;
+  else{const t=(text||'').slice(0,800);if(/\bfemale\b|\bwoman\b|女性|歲女/i.test(t))r.sex='女';else if(/\bmale\b|\bman\b|男性|歲男/i.test(t))r.sex='男'}
   if(!r.opdate&&r.op){const ds=allDates(r.op,today);if(ds.length)r.opdate=ds.sort().pop()}
   for(const k of ['admit','opdate','dcdate']){if(r[k]){const v=normDate(r[k],today);if(v)r[k]=v.replace(/-/g,'/')}}
-  Object.assign(r,parseLabs(text,labs||[]));
   return r;
+}
+/* 病人列表（表格，一列一位病人，欄位用 Tab 分開） */
+function headerKey(h,labs){
+  h=String(h).replace(/[:：]\s*$/,'').trim();if(!h)return null;
+  if(/^(?:年齡|Age)\s*[/／]\s*(?:性別|Sex)$|^(?:性別|Sex)\s*[/／]\s*(?:年齡|Age)$/i.test(h))return 'agesex';
+  const full=a=>new RegExp('^(?:'+a+')$','i').test(h);
+  for(const [k,a] of Object.entries(INLINE))if(full(a))return k;
+  for(const [k,a] of Object.entries(BLOCK))if(h.length>1&&full(a))return k;
+  for(const L of labs||[])for(const [nm,al] of L.parts)if(full(al))return L.parts.length>1?L.key+'|'+nm:L.key;
+  return null;
+}
+function parseTable(text,today,labs){
+  const lines=text.split(/\r?\n/);
+  for(let i=0;i<lines.length;i++){
+    const cells=lines[i].split('\t');if(cells.length<3)continue;
+    const keys=cells.map(c=>headerKey(c,labs));
+    if(keys.filter(Boolean).length<2||!keys.some(k=>k==='mrn'||k==='bed'||k==='name'))continue;
+    const out=[];
+    for(const l of lines.slice(i+1)){
+      const cs=l.split('\t');if(cs.length<2)continue;
+      const r={},sub={};
+      keys.forEach((k,j)=>{const v=(cs[j]||'').trim();if(!k||!v)return;
+        if(k.includes('|')){const [kk,nm]=k.split('|');(sub[kk]=sub[kk]||[]).push(nm+' '+v)}else r[k]=v});
+      for(const kk in sub)r[kk]=sub[kk].join(' / ');
+      if(r.mrn||r.bed||r.name)out.push(finalize(r,'',today));
+    }
+    if(out.length)return out;
+  }
+  return null;
 }
 function splitPatients(text){
   const chunks=text.split(/^\s*(?:={3,}|-{3,}|\*{3,}|#{3,})\s*$/m);
-  const mrnLine=new RegExp('^.*(?:'+INLINE.mrn+')\\s*[:：]','im');
+  // 以「病歷號」標題當作每位病人的開頭；不夠的話改用「床號」、「姓名」
+  const markerOf=a=>new RegExp('(?:^|[\\s|,，;；(（\\[【])(?:'+a+')[ \\u3000]*[】\\]]?[ \\u3000]*(?:[:：]|\\t|$|[ \\u3000]+[A-Za-z]?\\d{4,})','i');
+  // 選「出現兩次以上、且最早出現」的那個標題，避免把下一位病人的床號切到上一位
+  const L=text.split(/\r?\n/);let mrnLine=null,best=1e9;
+  for(const k of ['mrn','bed','name']){
+    const re=markerOf(INLINE[k]);const idx=L.map((l,i)=>re.test(l)?i:-1).filter(i=>i>=0);
+    if(idx.length>=2&&idx[0]<best){best=idx[0];mrnLine=re}
+  }
+  if(!mrnLine)mrnLine=markerOf(INLINE.mrn);
   const out=[];
   for(const c of chunks){
     let buf=[],seen=false;
@@ -245,7 +321,34 @@ function splitPatients(text){
   }
   return out;
 }
+/* HIS 病人列表：病房 床號 病歷號 姓名 性別 年齡 狀態 主治 主責 科別 住院日期 … */
+function parseCensus(text,today){
+  const norm=text.replace(/(\d)(?=[\u4e00-\u9fff])|([\u4e00-\u9fff])(?=\d)/g,'$1$2 ');
+  const T=norm.split(/\s+/).filter(Boolean);
+  const WARD=/^\d{1,2}[A-Z]{1,2}$/,BED=/^\d{1,3}-\d{1,2}$/;
+  const starts=[];for(let i=0;i<T.length-1;i++)if(WARD.test(T[i])&&BED.test(T[i+1]))starts.push(i);
+  if(starts.length<1||!/床號|病歷號/.test(text))return null;
+  const CJK=/[\u4e00-\u9fff]/,DATE=/^(?:\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{2,3}[-\/.]\d{1,2}[-\/.]\d{1,2})$/;
+  return starts.map((st,n)=>{
+    const seg=T.slice(st,n+1<starts.length?starts[n+1]:T.length);const r={bed:seg[0]+' '+seg[1]};let i=2;
+    if(seg[i]&&/^[A-Za-z]?\d+[A-Za-z0-9]*$/.test(seg[i]))r.mrn=seg[i++];
+    if(seg[i]&&CJK.test(seg[i])&&!/^(男|女)$/.test(seg[i]))r.name=seg[i++];
+    const sx=seg.findIndex((t,j)=>j>=i&&/^(男|女|M|F)$/.test(t));
+    if(sx>=0){r.sex=sexOf(seg[sx]);i=sx+1}
+    if(seg[i]&&/^\d{1,3}$/.test(seg[i]))r.age=seg[i++];
+    if(seg[i]&&/^(住院|出院|轉出|轉入|待床|急診|手術中)$/.test(seg[i]))r.status=seg[i++];
+    const dept=seg.findIndex((t,j)=>j>=i&&/科$/.test(t)&&!/[:：]/.test(t));
+    const resp=seg.findIndex((t,j)=>j>=i&&/[:：]/.test(t));
+    if(seg[i]&&CJK.test(seg[i])&&!/[:：]/.test(seg[i])&&i!==dept)r.vs=seg[i++];
+    if(resp>=0)r.resp=seg.slice(resp,dept>resp?dept:seg.length).filter(t=>!DATE.test(t)).join(' ');
+    const ds=seg.filter(t=>DATE.test(t));
+    if(ds[0])r.admit=ds[0];if(ds[1])r.dcdate=ds[1];
+    return finalize(r,'',today);
+  });
+}
 function parseRecords(text,today,labs){
+  const c=parseCensus(text,today);if(c&&c.length)return c;
+  const t=parseTable(text,today,labs);if(t)return t;
   return splitPatients(text).map(c=>parseOne(c,today,labs)).filter(r=>Object.keys(r).length);
 }
 
@@ -314,6 +417,24 @@ function buildXlsx(groups,headers,widths,rows,sheetName,freezeCols){
     {name:'xl/styles.xml',data:styles}
   ]);
 }
+/* ---- 加密（瀏覽器內建 WebCrypto：PBKDF2-SHA256 31 萬次 + AES-256-GCM，不連網） ---- */
+const MAGIC=new TextEncoder().encode('PSENC1');
+async function deriveKey(pw,salt){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function encryptJSON(obj,pw){
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await deriveKey(pw,salt),new TextEncoder().encode(JSON.stringify(obj))));
+  return concat([MAGIC,salt,iv,ct]);
+}
+async function decryptJSON(u8,pw){
+  if(u8.length<40||MAGIC.some((b,i)=>u8[i]!==b))throw new Error('這不是本工具加密匯出的檔案');
+  const salt=u8.slice(6,22),iv=u8.slice(22,34);let pt;
+  try{pt=await crypto.subtle.decrypt({name:'AES-GCM',iv},await deriveKey(pw,salt),u8.slice(34))}
+  catch{throw new Error('密碼錯誤，或檔案已損毀')}
+  return JSON.parse(new TextDecoder().decode(pt));
+}
 function maskName(s){const a=[...String(s||'').trim()];if(a.length<2||!/[一-鿿]/.test(a[0]))return s;return a.length===2?a[0]+'Ｏ':a[0]+'Ｏ'.repeat(a.length-2)+a[a.length-1]}
 </script>
 
@@ -330,6 +451,8 @@ let COLS=[
   {g:'基本資料',key:'sex',label:'性別',w:6,sz:'s'},
   {g:'基本資料',key:'admit',label:'住院日期',w:11,sz:'m',alt:['入院日']},
   {g:'基本資料',key:'hd',label:'住院天數',w:9,auto:1},
+  {g:'基本資料',key:'vs',label:'主治醫師',w:9,sz:'s',opt:1},
+  {g:'基本資料',key:'resp',label:'主責 (R／NP)',w:20,sz:'m',hide:1},
   {g:'基本資料',key:'dcdate',label:'預計出院日',w:11,sz:'m',opt:1},
   {g:'診斷',key:'dx',label:'主要診斷 (Active problem)',w:36,sz:'l',alt:['診斷']},
   {g:'診斷',key:'dx2',label:'次要診斷／慢性病 (Inactive)',w:28,sz:'l',opt:1},
@@ -353,7 +476,7 @@ let COLS=[
   {g:'其他',key:'pod',label:'POD',w:9,auto:1,hide:1},
   {g:'其他',key:'todo',label:'Plan／備註',w:28,sz:'l',hide:1,alt:['待辦／Plan']}
 ].map(c=>({show:!c.hide,...c}));
-let rows=[];
+let rows=[],lastRow=null;
 const today=()=>$('today').value||ymd(new Date());
 $('today').value=ymd(new Date());
 const vis=()=>COLS.filter(c=>c.show);
@@ -378,13 +501,16 @@ function render(){
   $('tbl').tBodies[0].innerHTML=rows.length?rows.map((r,i)=>`<tr data-i="${i}"><td class="act"><button data-a="up" aria-label="上移">↑</button> <button data-a="dn" aria-label="下移">↓</button> <button data-a="del" aria-label="刪除" class="warn">✕</button></td>${cs.map(c=>cellHtml(c,r)).join('')}</tr>`).join('')
     :`<tr><td class="empty" colspan="${cs.length+1}">還沒有病人。把病歷貼到上方，按「解析並加入表格」；或先按「載入虛構範例」試試看。</td></tr>`;
   $('count').textContent=rows.length?`共 ${rows.length} 位病人`:'';
+  const ti=lastRow?rows.indexOf(lastRow):-1;
+  $('target').innerHTML=rows.map((r,i)=>`<option value="${i}" ${i===ti?'selected':''}>${esc([r.bed,r.name||r.mrn].filter(Boolean).join(' ')||'病人 '+(i+1))}</option>`).join('')+`<option value="new" ${ti<0?'selected':''}>＋新病人</option>`;
+  $('pickbtns').innerHTML=COLS.filter(c=>!c.auto).map(c=>`<button data-k="${c.key}">${esc(c.label.replace(/[（(].*$/,'').trim())}</button>`).join('');
 }
 function merge(list){
   let add=0,upd=0;
   for(const n of list){
     const key=n.mrn?['mrn',n.mrn]:n.name?['name',n.name]:null;
     const ex=key&&rows.find(r=>(r[key[0]]||'').trim()===key[1].trim());
-    if(ex){for(const k in n)if(n[k])ex[k]=n[k];upd++}else{rows.push({...n});add++}
+    if(ex){for(const k in n)if(n[k])ex[k]=n[k];upd++;lastRow=ex}else{rows.push(lastRow={...n});add++}
   }
   return [add,upd];
 }
@@ -392,9 +518,21 @@ $('parse').onclick=()=>{
   const t=$('src').value;if(!t.trim())return toast('貼上區是空的');
   const list=parseRecords(t,today(),labs().map(c=>({key:c.key,parts:c.parts})));
   if(!list.length)return toast('沒有抓到欄位，請確認病歷有「病歷號：」「Active problem：」這類標題');
-  const [a,u]=merge(list);render();$('src').value='';
+  const [a,u]=merge(list);render();
   toast(`新增 ${a} 位、更新 ${u} 位。請核對表格內容是否正確`);
 };
+$('pickbtns').addEventListener('mousedown',e=>e.preventDefault());
+$('pickbtns').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-k]');if(!b)return;
+  const t=$('src'),txt=t.value.slice(t.selectionStart,t.selectionEnd).trim();
+  if(!txt)return toast('請先在貼上區反白要填入的文字');
+  let r;const v=$('target').value;
+  if(v==='new'){r={};rows.push(r)}else r=rows[+v];
+  const c=COLS.find(c=>c.key===b.dataset.k);
+  r[c.key]=['admit','dcdate','opdate'].includes(c.key)&&normDate(txt,today())?normDate(txt,today()).replace(/-/g,'/'):txt;
+  lastRow=r;render();toast(`已填入「${c.label}」`);
+});
+$('target').onchange=e=>{lastRow=e.target.value==='new'?null:rows[+e.target.value]};
 $('clearSrc').onclick=()=>{$('src').value=''};
 $('demo').onclick=()=>{
   $('src').value=`床號：12A-05  病歷號：0000001  病人姓名：測試甲
@@ -433,7 +571,7 @@ $('tbl').addEventListener('input',e=>{
 $('tbl').addEventListener('click',e=>{
   const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('tr').dataset.i;
   if(b.dataset.a==='del'){
-    if(b.dataset.armed){rows.splice(i,1);render();return}
+    if(b.dataset.armed){if(rows[i]===lastRow)lastRow=null;rows.splice(i,1);render();return}
     b.dataset.armed=1;b.textContent='確定刪除？';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='✕'}},3000);return;
   }
   const j=b.dataset.a==='up'?i-1:i+1;if(j<0||j>=rows.length)return;[rows[i],rows[j]]=[rows[j],rows[i]];render();
@@ -455,7 +593,7 @@ $('sort').onclick=()=>{rows.sort((a,b)=>(a.bed||'~').localeCompare(b.bed||'~','z
 $('today').onchange=render;
 $('wipe').onclick=e=>{
   const b=e.currentTarget;if(!rows.length)return;
-  if(b.dataset.armed){rows=[];render();delete b.dataset.armed;b.textContent='清除全部';toast('已清除');return}
+  if(b.dataset.armed){rows=[];lastRow=null;render();delete b.dataset.armed;b.textContent='清除全部';toast('已清除');return}
   b.dataset.armed=1;b.textContent='再按一次確認清除';setTimeout(()=>{delete b.dataset.armed;b.textContent='清除全部'},3000);
 };
 function matrix(){
@@ -514,6 +652,37 @@ $('imp').onchange=async e=>{
     });
     const list=grid.slice(hi+1).filter(r=>r.some(v=>String(v??'').trim())).map(r=>{const o={};keys.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!=='')o[k]=String(r[i])});return o});
     const [a,u]=merge(list);renderCols();render();toast(`匯入完成：新增 ${a} 位、更新 ${u} 位`);
+  }catch(err){toast('匯入失敗：'+err.message)}
+};
+function download(bytes,name,type){
+  const url=URL.createObjectURL(new Blob([bytes],{type}));
+  const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+function pw(){const v=$('pw').value;if(v.length<6){toast('請先輸入至少 6 個字的密碼');$('pw').focus();return null}return v}
+$('encOut').onclick=async e=>{
+  if(!rows.length)return toast('表格是空的');const p=pw();if(!p)return;
+  const b=e.currentTarget;b.disabled=true;b.textContent='加密中…';
+  try{
+    const bytes=await encryptJSON({v:1,savedAt:new Date().toISOString(),cols:COLS,rows},p);
+    const d=new Date(),stamp=ymd(d).replace(/-/g,'')+'_'+pad(d.getHours())+pad(d.getMinutes());
+    download(bytes,`整外病人清單_${stamp}.enc`,'application/octet-stream');
+    toast('已加密匯出（含欄位設定）');
+  }catch(err){toast('加密失敗：'+err.message)}
+  finally{b.disabled=false;b.textContent='加密匯出'}
+};
+$('encIn').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;const p=pw();if(!p)return;
+  try{
+    const data=await decryptJSON(new Uint8Array(await f.arrayBuffer()),p);
+    for(const c of data.cols||[]){
+      const ex=COLS.find(x=>x.key===c.key);
+      if(ex)ex.show=c.show;
+      else if(c.g==='抽血')COLS.splice(COLS.map(x=>x.g).lastIndexOf('抽血')+1,0,c);else COLS.push(c);
+    }
+    const had=rows.length;const [a,u]=merge(data.rows||[]);renderCols();render();
+    const t=data.savedAt?new Date(data.savedAt).toLocaleString('zh-TW',{hour12:false}):'';
+    toast(`${had?'已合併':'已載入'}：新增 ${a} 位、更新 ${u} 位${t?'（檔案時間 '+t+'）':''}`);
   }catch(err){toast('匯入失敗：'+err.message)}
 };
 addEventListener('beforeunload',e=>{if(rows.length){e.preventDefault();e.returnValue=''}});
