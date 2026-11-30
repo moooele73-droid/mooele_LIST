@@ -71,7 +71,7 @@ select{font:inherit;font-size:15px;min-height:36px;padding:4px 8px;border:1px so
 <body>
 <header>
   <h1>整外病人清單</h1>
-  <p>貼上病歷 → 自動整理成表格 → 匯出 Excel</p>
+  <p>貼上病歷 → 自動整理成表格 → 匯出 Excel　<span style="opacity:.7">v8</span></p>
   <span class="badge" title="本頁以 Content-Security-Policy 封鎖所有網路連線">離線運作・資料不離開這台電腦</span>
 </header>
 <main>
@@ -327,7 +327,10 @@ function parseCensus(text,today){
   const T=norm.split(/\s+/).filter(Boolean);
   const WARD=/^\d{1,2}[A-Z]{1,2}$/,BED=/^\d{1,3}-\d{1,2}$/;
   const starts=[];for(let i=0;i<T.length-1;i++)if(WARD.test(T[i])&&BED.test(T[i+1]))starts.push(i);
-  if(starts.length<1||!/床號|病歷號/.test(text))return null;
+  // 有表頭，或至少有一行是以「病房 床號」開頭（沒複製到表頭也可以）
+  // 有表頭；或「病房 床號」後面不遠處有性別或日期（行首有序號、勾選框也沒關係）
+  const looksRow=st=>T.slice(st+2,st+16).some(t=>/^(男|女)$/.test(t)||/^\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}$/.test(t));
+  if(starts.length<1||!(/床號|病歷號/.test(text)||starts.some(looksRow)))return null;
   const CJK=/[\u4e00-\u9fff]/,DATE=/^(?:\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{2,3}[-\/.]\d{1,2}[-\/.]\d{1,2})$/;
   return starts.map((st,n)=>{
     const seg=T.slice(st,n+1<starts.length?starts[n+1]:T.length);const r={bed:seg[0]+' '+seg[1]};let i=2;
@@ -346,7 +349,21 @@ function parseCensus(text,today){
     return finalize(r,'',today);
   });
 }
+/* 清理雜訊：看不見的字元、全形空白、HIS 介面的圖示和狀態標籤 */
+const NOISE_TOKEN=/^(?:[!！?？*＊•·※]|[A-Z]|\d{1,3}|藥到期|私|返\d+|已回覆|未回覆|待回覆|已讀|未讀|新|急|會診|列印|關閉|關閉視窗|確定|取消|查詢|更多|展開|收合)$/;
+function cleanText(text){
+  return String(text||'')
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g,'')
+    .replace(/[\u00A0\u3000\u2002-\u2009\u202F]/g,' ')
+    .replace(/\r\n?/g,'\n')
+    .split('\n')
+    .map(l=>l.replace(/[ ]+$/,'').replace(/^[ ]+/,''))
+    .filter(l=>{const t=l.split(/[\s]+/).filter(Boolean);return !(t.length&&t.every(x=>NOISE_TOKEN.test(x))&&t.some(x=>!/^(?:[A-Z]|\d{1,3})$/.test(x)))})
+    .join('\n')
+    .replace(/\n{3,}/g,'\n\n');
+}
 function parseRecords(text,today,labs){
+  text=cleanText(text);
   const c=parseCensus(text,today);if(c&&c.length)return c;
   const t=parseTable(text,today,labs);if(t)return t;
   return splitPatients(text).map(c=>parseOne(c,today,labs)).filter(r=>Object.keys(r).length);
@@ -517,14 +534,14 @@ function merge(list){
 $('parse').onclick=()=>{
   const t=$('src').value;if(!t.trim())return toast('貼上區是空的');
   const list=parseRecords(t,today(),labs().map(c=>({key:c.key,parts:c.parts})));
-  if(!list.length)return toast('沒有抓到欄位，請確認病歷有「病歷號：」「Active problem：」這類標題');
+  if(!list.length)return toast('沒有抓到任何病人。可以改用下方「手動填入」，或把這段文字（換成假資料）傳給開發者調整格式');
   const [a,u]=merge(list);render();
   toast(`新增 ${a} 位、更新 ${u} 位。請核對表格內容是否正確`);
 };
 $('pickbtns').addEventListener('mousedown',e=>e.preventDefault());
 $('pickbtns').addEventListener('click',e=>{
   const b=e.target.closest('button[data-k]');if(!b)return;
-  const t=$('src'),txt=t.value.slice(t.selectionStart,t.selectionEnd).trim();
+  const t=$('src'),txt=cleanText(t.value.slice(t.selectionStart,t.selectionEnd)).trim();
   if(!txt)return toast('請先在貼上區反白要填入的文字');
   let r;const v=$('target').value;
   if(v==='new'){r={};rows.push(r)}else r=rows[+v];
