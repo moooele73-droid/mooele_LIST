@@ -136,7 +136,7 @@ details.cols .gt{margin-top:8px}
 <body>
 <header>
   <h1>病人清單</h1>
-  <p><span style="opacity:.7">v39</span></p>
+  <p><span style="opacity:.7">v40</span></p>
   <span class="badge" title="本頁以 Content-Security-Policy 封鎖所有網路連線">離線・資料不離開這台電腦</span>
 </header>
 <nav class="tabs" role="tablist">
@@ -379,7 +379,7 @@ function labRegex(alias){
   // 頂層的「|」拆開：很短的名稱（Na、K、Mg、P…）要大小寫正確，長的不分大小寫
   const alts=[];let d=0,cur='';for(const ch of alias){if(ch==='('||ch==='[')d++;if(ch===')'||ch===']')d--;if(ch==='|'&&d===0){alts.push(cur);cur=''}else cur+=ch}alts.push(cur);
   const short=alts.filter(a=>a.replace(/\\./g,'').replace(/[^A-Za-z0-9]/g,'').length<=3),long=alts.filter(a=>!short.includes(a));
-  const tail='(?![A-Za-z])(?:\\s*[(（][A-Za-z\\-]{1,8}[)）]|\\s*\\/\\s*[A-Za-z][A-Za-z\\-]{1,7}(?![A-Za-z]))?(?:\\s+(?:was|is|of|level))?\\s*[:：=]?\\s*([<>]?\\d+(?:\\.\\d+)?)(?!\\.?\\d|\\s*(?:pcs?|tabs?|caps?|amps?|vials?|#|顆|粒|包|錠|天|days?|mg(?!\\s*\\/)|g(?!\\s*\\/)\\b|mcg(?!\\s*\\/)|ml(?!\\s*\\/)|cc|U(?!\\s*\\/)\\b|units?|hours?|hrs?|min)(?![A-Za-z]))(?:\\s*(\\*|↑|↓|\\(?[HL]\\)?(?![A-Za-z])))?';
+  const tail='(?![A-Za-z])(?:\\s*[(（][A-Za-z\\-]{1,10}[)）]|\\s*\\/\\s*[A-Za-z][A-Za-z\\-]{1,7}(?![A-Za-z]))?(?:[ \\t]+(?:Whole[ \\t]*blood|Blood|Serum|Plasma|WB|Urine|血液|血清|血漿|全血))?(?:\\s+(?:was|is|of|level))?\\s*[:：=]?\\s*([<>]?\\d+(?:\\.\\d+)?)(?!\\.?\\d|\\s*(?:pcs?|tabs?|caps?|amps?|vials?|#|顆|粒|包|錠|天|days?|mg(?!\\s*\\/)|g(?!\\s*\\/)\\b|mcg(?!\\s*\\/)|ml(?!\\s*\\/)|cc|U(?!\\s*\\/)\\b|units?|hours?|hrs?|min)(?![A-Za-z]))(?:\\s*(\\*|↑|↓|\\(?[HL]\\)?(?![A-Za-z])))?';
   const res=[];
   if(long.length)res.push(new RegExp('(?<![A-Za-z])(?:'+long.join('|')+')'+tail,'i'));
   if(short.length)res.push(new RegExp('(?<![A-Za-z])(?:'+short.map(a=>/^[A-Za-z0-9]+$/.test(a)&&a!==a.toUpperCase()?a+'|'+a.toUpperCase():a).join('|')+')'+tail));
@@ -391,7 +391,8 @@ function labMetaFrom(rest){
   const u=rest.match(UNIT_RE);let unit=u?u[1].replace(/\s+/g,''):'';if(u)rest=rest.slice(u[0].length);
   const g=rest.match(/^\s*[(（\[]?\s*(\d+(?:\.\d+)?)\s*(?:-|–|~|～)\s*(\d+(?:\.\d+)?)\s*[)）\]]?(?=\s|$)/);
   const g2=!g&&rest.match(/^\s*([<＜≦≤>＞≧≥])\s*=?\s*(\d+(?:\.\d+)?)(?=\s|$)/);
-  const ref=g&&+g[1]<+g[2]?g[1]+'–'+g[2]:g2?(/[<＜≦≤]/.test(g2[1])?'<':'>')+g2[2]:'';
+  const g3=!g&&!g2&&rest.match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|~|～)\s*(?:$|\t)/),g4=!g&&!g2&&!g3&&rest.match(/^\s*(?:-|–|~|～)\s*(\d+(?:\.\d+)?)(?=\s|$)/);
+  const ref=g&&+g[1]<+g[2]?g[1]+'–'+g[2]:g2?(/[<＜≦≤]/.test(g2[1])?'<':'>')+g2[2]:g3?'>'+g3[1]:g4?'<'+g4[1]:'';
   return unit||ref?{unit,ref}:null;
 }
 function refFlag(v,ref){
@@ -405,7 +406,8 @@ function findLab(text,alias){
   if(!x)return '';
   let flag=x[2]?x[2].replace(/[()]/g,'').toUpperCase():'';
   findLab.meta=labMetaFrom(text.slice(x.index+x[0].length).split('\n')[0]);
-  if(!flag){
+  if(!flag&&findLab.meta&&findLab.meta.ref){flag=refFlag(x[1],findLab.meta.ref)}
+  if(!flag&&false){
     // 同一行後面有參考範圍（例如「3.4 mmol/L 3.5 - 5.1」）時，自己判斷 H／L
     const rest=text.slice(x.index+x[0].length).split('\n')[0];
     const g=rest.match(/^\s*(?:[A-Za-zμµ%\/^\d.×x]*[A-Za-zμµ%\/]+[A-Za-zμµ%\/^\d.]*\s+)?[(（\[]?\s*(\d+(?:\.\d+)?)\s*(?:-|–|~|～)\s*(\d+(?:\.\d+)?)\s*[)）\]]?/);
