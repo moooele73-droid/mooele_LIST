@@ -131,6 +131,11 @@ details.cols .gt{margin-top:8px}
 .dpv{min-height:3em}.dpv:empty::before{content:attr(data-ph)!important;color:var(--mute);opacity:.7}
 .search{display:inline-flex;align-items:center;gap:8px;flex:1 1 260px}.search input{flex:1;min-width:180px;max-width:340px}
 #qIn.miss{border-color:var(--hot);background:var(--hotbg)}
+.conflicts{border:2px solid var(--hot);border-radius:10px;padding:10px 12px;margin:10px 0;background:var(--hotbg)}
+.cfh{display:grid;gap:2px;margin-bottom:8px}.cfh b{color:var(--hot)}
+.cft{width:100%;min-width:0;background:var(--bg)}.cft td{vertical-align:top;max-width:360px}
+.cft label{display:flex;gap:6px;align-items:flex-start;cursor:pointer}.cft label span{white-space:pre-wrap}.cft small{display:block;color:var(--mute);font-size:11px}
+.cft input{margin-top:4px;flex:none}
 .hotv{color:var(--hot);font-weight:700;background:var(--hotbg)}
 @media(max-width:600px){.f{grid-template-columns:1fr;gap:0}.acts{margin-left:0}}
 .notes{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;align-items:start}
@@ -177,7 +182,7 @@ details.cols .gt{margin-top:8px}
 <body>
 <header>
   <h1>病人清單</h1>
-  <p><span style="opacity:.7">v44</span></p>
+  <p><span style="opacity:.7">v45</span></p>
   <span class="badge" title="本頁以 Content-Security-Policy 封鎖所有網路連線">離線・資料不離開這台電腦</span>
 </header>
 <nav class="tabs" role="tablist">
@@ -295,6 +300,7 @@ details.cols .gt{margin-top:8px}
         <div class="bar nbar">
           <span class="hint">打「/」選格式；行首輸入 # 、- 、1. 、[] 、&gt; 、--- 可快速轉換；⋮⋮ 可拖曳</span>
           <span class="sp"></span>
+          <label class="btn" style="display:inline-flex;align-items:center;min-height:32px;font-size:13px;padding:3px 10px">匯入 .md<input type="file" id="nImp" accept=".md,.txt,text/markdown,text/plain" multiple hidden></label>
           <button id="nCopy">複製為 Markdown</button><button id="nDown">下載 .md</button><button id="nDel" class="warn">刪除頁面</button>
         </div>
         <div id="nbody"></div>
@@ -315,7 +321,7 @@ details.cols .gt{margin-top:8px}
     </div>
     <details class="cols"><summary>更多工具與設定</summary>
       <div class="bar">
-        <label class="btn" style="display:inline-flex;align-items:center">匯入之前的 Excel<input type="file" id="imp" accept=".xlsx" hidden></label>
+        <label class="btn" style="display:inline-flex;align-items:center">匯入之前的 Excel（可多選）<input type="file" id="imp" accept=".xlsx" multiple hidden></label>
         <button id="copy">複製表格</button>
         <label>今天 <input type="date" id="today"></label>
         <label><input type="checkbox" id="mask"> 匯出時遮蔽姓名</label>
@@ -339,6 +345,7 @@ details.cols .gt{margin-top:8px}
       </div>
     
     </details>
+    <div id="conflicts" class="conflicts" hidden></div>
     <div id="cards" class="cards"></div>
     <div class="scroll" id="tblwrap" hidden><table id="tbl"><thead></thead><tbody></tbody></table></div>
     <p class="note" id="count"></p>
@@ -1558,38 +1565,42 @@ $('copy').onclick=async()=>{
   toast('已複製，到 Excel 按 Ctrl+V 貼上');
 };
 $('imp').onchange=async e=>{snap('匯入 Excel');
-  const f=e.target.files[0];e.target.value='';if(!f)return;
-  try{
-    const z=await unzip(new Uint8Array(await f.arrayBuffer()));const dec=new TextDecoder();
-    const sname=Object.keys(z).filter(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort()[0];if(!sname)throw new Error('找不到工作表');
-    const P=s=>new DOMParser().parseFromString(dec.decode(s),'application/xml');
-    const tx=el=>[...el.getElementsByTagName('t')].map(t=>t.textContent).join('');
-    const ss=z['xl/sharedStrings.xml']?[...P(z['xl/sharedStrings.xml']).getElementsByTagName('si')].map(tx):[];
-    const grid=[];
-    for(const row of P(z[sname]).getElementsByTagName('row')){
-      const arr=[];
-      for(const c of row.getElementsByTagName('c')){
-        const ci=c.getAttribute('r').replace(/\d+/g,'').split('').reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1;
-        const t=c.getAttribute('t'),v=c.getElementsByTagName('v')[0];
-        arr[ci]=t==='s'?ss[+v?.textContent]??'':t==='inlineStr'?tx(c):(v?.textContent??'');
+  const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
+  let A=0,U=0,N=null,bad=[];const newConf=[];
+  for(const f of fs){
+    try{
+      const z=await unzip(new Uint8Array(await f.arrayBuffer()));const dec=new TextDecoder();
+      const snames=Object.keys(z).filter(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a,b)=>parseInt(a.match(/\d+/g).pop())-parseInt(b.match(/\d+/g).pop()));
+      if(!snames.length)throw new Error('找不到工作表');
+      const P=s=>new DOMParser().parseFromString(dec.decode(s),'application/xml');
+      const tx=el=>[...el.getElementsByTagName('t')].map(t=>t.textContent).join('');
+      const ss=z['xl/sharedStrings.xml']?[...P(z['xl/sharedStrings.xml']).getElementsByTagName('si')].map(tx):[];
+      const readGrid=sn=>{const grid=[];for(const row of P(z[sn]).getElementsByTagName('row')){const arr=[];for(const c of row.getElementsByTagName('c')){const ci=c.getAttribute('r').replace(/\d+/g,'').split('').reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1;const t=c.getAttribute('t'),v=c.getElementsByTagName('v')[0];arr[ci]=t==='s'?ss[+v?.textContent]??'':t==='inlineStr'?tx(c):(v?.textContent??'')}grid.push(arr)}return grid};
+      let gotPatients=false;
+      for(const sn of snames){
+        const grid=readGrid(sn);if(!grid.length)continue;
+        const h0=(grid[0]||[]).map(v=>String(v||'').trim());
+        if(h0[0]==='頁面'&&h0[1]==='格式'){const r=importNotePages(notesFromRows(grid.slice(1).filter(r=>r.some(v=>String(v??'').trim()))));N=N?{add:N.add+r.add,same:N.same+r.same,copy:N.copy+r.copy}:r;continue}
+        if(gotPatients||h0.includes('日期')&&h0.includes('內容'))continue;
+        const hi=grid.findIndex(r=>r.some(v=>/病歷號/.test(v||'')));if(hi<0)continue;gotPatients=true;
+        const groupRow=hi>0?grid[hi-1]:[];let lastG='自訂';
+        const keys=grid[hi].map((h,i)=>{
+          h=String(h||'').trim();if(groupRow[i])lastG=String(groupRow[i]).trim();if(!h)return null;
+          let c=COLS.find(c=>c.label===h||(c.alt||[]).includes(h));
+          if(!c){
+            c=lastG===LAB?{g:LAB,key:newKey(),label:h,w:8,show:true,parts:[[h,labAlias(h)]]}:{g:'自訂',key:newKey(),label:h,w:18,sz:'m',show:true};
+            if(c.g===LAB)COLS.splice(COLS.map(x=>x.g).lastIndexOf(LAB)+1,0,c);else COLS.push(c);
+          }
+          if(!c.internal)c.show=true;return c.auto?null:c.key;
+        });
+        const list=grid.slice(hi+1).filter(r=>r.some(v=>String(v??'').trim())).map(r=>{const o={};keys.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!=='')o[k]=String(r[i])});return o});
+        const m=mergeImport(list,f.name);A+=m.add;U+=m.upd;newConf.push(...m.conf);
       }
-      grid.push(arr);
-    }
-    const hi=grid.findIndex(r=>r.some(v=>/病歷號/.test(v||'')));
-    if(hi<0)throw new Error('找不到含「病歷號」的表頭列');
-    const groupRow=hi>0?grid[hi-1]:[];let lastG='自訂';
-    const keys=grid[hi].map((h,i)=>{
-      h=String(h||'').trim();if(groupRow[i])lastG=String(groupRow[i]).trim();if(!h)return null;
-      let c=COLS.find(c=>c.label===h||(c.alt||[]).includes(h));
-      if(!c){
-        c=lastG===LAB?{g:LAB,key:newKey(),label:h,w:8,show:true,parts:[[h,labAlias(h)]]}:{g:'自訂',key:newKey(),label:h,w:18,sz:'m',show:true};
-        if(c.g===LAB)COLS.splice(COLS.map(x=>x.g).lastIndexOf(LAB)+1,0,c);else COLS.push(c);
-      }
-      c.show=true;return c.auto?null:c.key;
-    });
-    const list=grid.slice(hi+1).filter(r=>r.some(v=>String(v??'').trim())).map(r=>{const o={};keys.forEach((k,i)=>{if(k&&r[i]!=null&&r[i]!=='')o[k]=String(r[i])});return o});
-    const [a,u]=merge(list);renderCols();render();toast(`匯入完成：新增 ${a} 位、更新 ${u} 位`);
-  }catch(err){toast('匯入失敗：'+err.message)}
+      if(!gotPatients&&!N)throw new Error('找不到病人清單或筆記工作表');
+    }catch(err){bad.push(`${f.name}（${err.message}）`)}
+  }
+  pending.push(...newConf);renderCols();render();showConflicts();if(N)renderNotes();
+  toast(`匯入 ${fs.length-bad.length} 個檔案：新增 ${A} 位、更新 ${U} 位${newConf.length?`；有 ${newConf.length} 筆不一致，請在上方選擇要保留哪一個`:''}${noteMsg(N)}${bad.length?'；失敗：'+bad.join('、'):''}`);
 };
 function download(bytes,name,type){
   const url=URL.createObjectURL(new Blob([bytes],{type}));
@@ -1617,10 +1628,10 @@ $('encIn').onchange=async e=>{snap('加密匯入');
       if(ex)ex.show=c.show;
       else if(c.g==='抽血')COLS.splice(COLS.map(x=>x.g).lastIndexOf('抽血')+1,0,c);else COLS.push(c);
     }
-    if(data.notes&&data.notes.pages){for(const pg of data.notes.pages){const i=notes.pages.findIndex(x=>x.id===pg.id);if(i>=0)notes.pages[i]=pg;else notes.pages.push(pg)}notes.pages=notes.pages.filter(p=>p.title||p.blocks.some(b=>b.text))}
-    const had=rows.length;const [a,u]=merge(data.rows||[]);renderCols();render();
+    const NR=data.notes&&data.notes.pages?importNotePages(data.notes.pages):null;
+    const had=rows.length;const m=mergeImport(data.rows||[],f.name);const a=m.add,u=m.upd;pending.push(...m.conf);renderCols();render();showConflicts();
     const t=data.savedAt?new Date(data.savedAt).toLocaleString('zh-TW',{hour12:false}):'';
-    toast(`${had?'已合併':'已載入'}：新增 ${a} 位、更新 ${u} 位${t?'（檔案時間 '+t+'）':''}`);
+    toast(`${had?'已合併':'已載入'}：新增 ${a} 位、更新 ${u} 位${t?'（檔案時間 '+t+'）':''}${m.conf.length?`；有 ${m.conf.length} 筆不一致，請在上方選擇`:''}${noteMsg(NR)}`);
   }catch(err){toast('匯入失敗：'+err.message)}
 };
 /* ===== 病人卡片（總整區）與目前對象（輸入區） ===== */
@@ -2038,6 +2049,122 @@ $('nDel').onclick=e=>{const b=e.currentTarget;
   delete b.dataset.armed;b.textContent='刪除頁面';const i=notes.pages.findIndex(p=>p.id===notes.cur);const [gone]=notes.pages.splice(i,1);
   if(!notes.pages.length)newPage('');notes.cur=notes.pages[Math.max(0,i-1)].id;renderNotes();toast(`已刪除「${gone.title||'未命名'}」`)};
 const notesHaveContent=()=>notes.pages.some(p=>p.title||p.blocks.some(b=>b.text||b.type==='hr'));
+/* ===== 匯入：合併多個檔案、找出不一致 ===== */
+let pending=[];
+const normV=v=>String(v||'').replace(/\s+/g,' ').trim();
+function mergeImport(list,src){
+  let add=0,upd=0;const conf=[];const T=today();
+  for(const n0 of list){
+    const n={...n0};delete n.__labmeta;
+    const ex=findMatch(n);
+    if(!ex){rows.push(n);add++;continue}
+    upd++;
+    for(const k in n){
+      const inc=n[k];if(!inc)continue;
+      const cur=ex[k];if(!cur||!String(cur).trim()){ex[k]=inc;continue}
+      if(normV(cur)===normV(inc))continue;
+      if(['mrn','bed','name'].includes(k))continue;
+      const c=COLS.find(c=>c.key===k);
+      if(c&&c.parts){
+        const A=readDated(cur,T);
+        for(const [d,v] of readDated(inc,T)){
+          if(!A.has(d)){A.set(d,v);continue}
+          const a=A.get(d);if(normV(a)===normV(v))continue;
+          if(c.parts.length>1){const mp=mergeParts(a,v);if(normV(mergeParts(v,a))===normV(mp)){A.set(d,mp);continue}}
+          conf.push({r:ex,k,sub:d,label:`${c.label} ${d[0]==='~'?'':mmdd(d)}`,cur:a,inc:v,src});
+        }
+        ex[k]=writeDated(A);continue;
+      }
+      if(k==='progress'){
+        const A=readDays(cur,T);
+        for(const e of readDays(inc,T)){const a=A.find(x=>x.d===e.d);if(!a){A.push(e);continue}
+          const at=a.lines.join('\n').trim(),bt=e.lines.join('\n').trim();if(at===bt||at.includes(bt))continue;if(bt.includes(at)){a.lines=e.lines;continue}
+          conf.push({r:ex,k,sub:e.d,label:'Daily progress '+(e.d?mmdd(e.d):''),cur:at,inc:bt,src})}
+        ex[k]=writeDays(A);continue;
+      }
+      if(k==='bs'){
+        const A=readBS(cur,T);
+        for(const e of readBS(inc,T)){const a=A.find(x=>x.d===e.d&&x.slot===e.slot);if(!a){A.push(e);continue}
+          if(a.val===e.val&&a.note===e.note)continue;
+          conf.push({r:ex,k,sub:e.d+'|'+e.slot,label:`血糖 ${mmdd(e.d)} ${e.slot}`,cur:a.val+(a.note?' '+a.note:''),inc:e.val+(e.note?' '+e.note:''),src})}
+        ex[k]=writeBS(A);continue;
+      }
+      if(k==='meds'){ex[k]=mergeMeds(cur,inc,T);continue}
+      if(k==='consult'){ex[k]=mergeConsults(cur,inc,T);continue}
+      if(k==='tasks'){const A=readTasks(cur);for(const t of readTasks(inc)){const a=A.find(x=>x.text===t.text);if(a)a.done=a.done||t.done;else A.push(t)}ex[k]=writeTasks(A);continue}
+      if(['examres','op','opplan','lines','culture'].includes(k)){ex[k]=mergeLines(cur,inc,T);continue}
+      conf.push({r:ex,k,label:c?c.label.replace(/\s*[（(].*$/,''):k,cur,inc,src});
+    }
+  }
+  return {add,upd,conf};
+}
+function applyConflict(x){
+  const r=x.r,k=x.k,T=today();
+  if(x.sub==null){r[k]=x.inc;return}
+  if(k==='progress'){const A=readDays(r[k],T),a=A.find(e=>e.d===x.sub);if(a)a.lines=x.inc.split('\n');r[k]=writeDays(A);return}
+  if(k==='bs'){const [d,sl]=x.sub.split('|');const A=readBS(r[k],T).filter(e=>!(e.d===d&&e.slot===sl));const m=x.inc.match(/^(\d{2,3})\s*(.*)$/);if(m)A.push({d,slot:sl,val:m[1],note:m[2]});r[k]=writeBS(A);return}
+  const A=readDated(r[k],T);A.set(x.sub,x.inc);r[k]=writeDated(A);
+}
+function showConflicts(){
+  const box=$('conflicts');pending=pending.filter(x=>rows.includes(x.r));
+  if(!pending.length){box.hidden=true;box.innerHTML='';return}
+  box.hidden=false;
+  box.innerHTML=`<div class="cfh"><b>有 ${pending.length} 筆資料不一致，請選要保留哪一個</b><span class="hint">同一位病人的同一欄（或同一天），目前的資料和匯入的檔案寫得不一樣。沒選之前都先保留目前的。</span></div>
+  <div class="scroll"><table class="cft"><thead><tr><th>病人</th><th>欄位</th><th>目前的</th><th>匯入的</th></tr></thead><tbody>${pending.map((x,j)=>`<tr><td>${esc(who(x.r)||'—')}</td><td>${esc(x.label)}</td><td><label><input type="radio" name="cf${j}" value="cur" checked><span>${esc(x.cur)}</span></label></td><td><label><input type="radio" name="cf${j}" value="inc"><span>${esc(x.inc)}</span><small>${esc(x.src||'')}</small></label></td></tr>`).join('')}</tbody></table></div>
+  <div class="bar"><button data-cf="cur">全部保留目前的</button><button data-cf="inc">全部改用匯入的</button><button class="pri" data-cf="pick">套用我的選擇</button></div>`;
+}
+$('conflicts').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-cf]');if(!b)return;snap('處理不一致');let n=0;
+  pending.forEach((x,j)=>{const ch=b.dataset.cf==='pick'?(document.querySelector(`input[name="cf${j}"]:checked`)||{}).value:b.dataset.cf;if(ch==='inc'){applyConflict(x);n++}});
+  pending=[];showConflicts();render();toast(n?`已改用匯入的 ${n} 筆，其餘保留目前的`:'已全部保留目前的資料');
+});
+/* 筆記：從 Excel「筆記」工作表、.md 檔、加密檔匯入；同名但內容不同就另存一份，不覆蓋 */
+function notesFromRows(rs){
+  const pages=[];let pg=null;
+  for(const [t,f,c] of rs){const title=String(t||'未命名');if(!pg||pg.title!==title){pg={id:nid2(),title,blocks:[]};pages.push(pg)}
+    let text=String(c??''),type='p',checked=false;const F=String(f||'');
+    if(F==='標題1')type='h1';else if(F==='標題2')type='h2';else if(F==='標題3')type='h3';
+    else if(F==='項目'){type='ul';text=text.replace(/^•\s?/,'')}else if(F==='編號'){type='ol';text=text.replace(/^\d+\.\s?/,'')}
+    else if(F==='待辦'||F==='已完成'){type='todo';checked=F==='已完成';text=text.replace(/^[☐☑]\s?/,'')}
+    else if(F==='引用')type='quote';else if(F==='原文')type='code';else if(F==='分隔線'){type='hr';text=''}
+    pg.blocks.push(checked?{id:nid2(),type,text,checked}:{id:nid2(),type,text});
+  }
+  return pages;
+}
+function notesFromMd(md,fname){
+  const L=String(md).replace(/\r/g,'').split('\n');let title=String(fname||'').replace(/\.(md|txt)$/i,'')||'未命名',i=0;
+  while(i<L.length&&!L[i].trim())i++;if(L[i]&&/^#\s/.test(L[i])){title=L[i].replace(/^#\s+/,'').trim();i++}
+  const blocks=[];let code=null;
+  for(;i<L.length;i++){const l=L[i];
+    if(/^```/.test(l)){if(code){blocks.push({id:nid2(),type:'code',text:code.join('\n')});code=null}else code=[];continue}
+    if(code){code.push(l);continue}if(!l.trim())continue;
+    const b=mdLine(l);if(!b.checked)delete b.checked;blocks.push({id:nid2(),...b});
+  }
+  if(code)blocks.push({id:nid2(),type:'code',text:code.join('\n')});
+  if(!blocks.length)blocks.push({id:nid2(),type:'p',text:''});
+  return {id:nid2(),title,blocks};
+}
+const pageSig=pg=>pg.blocks.map(b=>b.type+'|'+(b.checked?1:0)+'|'+normV(b.text)).join('\n');
+function importNotePages(pages){
+  let add=0,same=0,copy=0;
+  for(const pg of pages){
+    if(!pg||!pg.blocks||(!pg.title&&!pg.blocks.some(b=>b.text)))continue;
+    const ex=notes.pages.find(x=>x.id===pg.id)||notes.pages.find(x=>(x.title||'')===(pg.title||''));
+    if(ex&&pageSig(ex)===pageSig(pg)){same++;continue}
+    if(ex&&!ex.blocks.some(b=>b.text)&&!ex.title){Object.assign(ex,{title:pg.title,blocks:pg.blocks});add++;continue}
+    const c={...pg,id:notes.pages.some(x=>x.id===pg.id)?nid2():pg.id};
+    if(ex){let t=`${pg.title||'未命名'}（匯入）`,n=2;while(notes.pages.some(x=>x.title===t))t=`${pg.title||'未命名'}（匯入 ${n++}）`;c.title=t;copy++}else add++;
+    notes.pages.push(c);
+  }
+  notes.pages=notes.pages.filter(p=>p.title||p.blocks.some(b=>b.text));if(!notes.pages.find(p=>p.id===notes.cur)&&notes.pages[0])notes.cur=notes.pages[0].id;
+  return {add,same,copy};
+}
+const noteMsg=r=>r&&(r.add||r.copy||r.same)?`；筆記：新增 ${r.add} 頁${r.copy?`、內容不同另存 ${r.copy} 頁（標題加「匯入」）`:''}${r.same?`、相同略過 ${r.same} 頁`:''}`:'';
+$('nImp').onchange=async e=>{
+  const fs=[...e.target.files];e.target.value='';if(!fs.length)return;
+  const pages=[];for(const f of fs)pages.push(notesFromMd(await f.text(),f.name));
+  const r=importNotePages(pages);renderNotes();toast('匯入完成'+noteMsg(r).replace(/^；/,'：'));
+};
 addEventListener('beforeunload',e=>{if(rows.length||notesHaveContent()){e.preventDefault();e.returnValue=''}});
 renderCols();render();
 }
