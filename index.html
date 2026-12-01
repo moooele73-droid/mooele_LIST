@@ -106,6 +106,7 @@ button.mini{min-height:26px;padding:0 7px;font-size:12px}
 .tasks li.done span{text-decoration:line-through;color:var(--mute)}
 .tasks li.add input{flex:1;font-size:14px;min-height:30px;padding:3px 8px;border-style:dashed}
 .pill.todo{background:var(--hot)}
+.tabs .redo{margin-left:6px!important}
 .tabs .undo{margin-left:auto;align-self:center;min-height:32px;padding:3px 12px;border-radius:7px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.4);color:#fff;font-weight:600;font-size:14px}
 .tabs .undo:disabled{opacity:.4;cursor:default}
 .manual{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:6px 12px 4px;margin-top:6px}
@@ -119,6 +120,9 @@ details.help{margin-top:22px;font-size:13px;color:var(--mute)}
 details.help summary{cursor:pointer;font-weight:600}
 details.help ul{padding-left:18px}
 details.cols .gt{margin-top:8px}
+.labg th small{display:block;font-weight:400;font-size:11px;opacity:.9;line-height:1.25;margin-top:2px}
+.labg th small.def{opacity:.6;font-style:italic}
+.metat td{padding:2px 6px}.metat input{min-height:30px;font-size:14px;padding:2px 6px;width:130px}
 .hotv{color:var(--hot);font-weight:700;background:var(--hotbg)}
 @media(max-width:600px){.f{grid-template-columns:1fr;gap:0}.acts{margin-left:0}}
 .toast.long{max-width:min(90vw,720px)}
@@ -132,13 +136,14 @@ details.cols .gt{margin-top:8px}
 <body>
 <header>
   <h1>病人清單</h1>
-  <p><span style="opacity:.7">v37</span></p>
+  <p><span style="opacity:.7">v39</span></p>
   <span class="badge" title="本頁以 Content-Security-Policy 封鎖所有網路連線">離線・資料不離開這台電腦</span>
 </header>
 <nav class="tabs" role="tablist">
   <button role="tab" id="tab-in" data-v="in" aria-selected="true">輸入區</button>
   <button role="tab" id="tab-sum" data-v="sum" aria-selected="false">總整區 <span id="ncount"></span></button>
   <button id="undo" class="undo" disabled title="復原上一個動作（Ctrl+Z）">↶ 復原</button>
+  <button id="redo" class="undo redo" disabled title="重做（Ctrl+Y）">↷ 重做</button>
 </nav>
 <main>
   <!-- ===== 輸入區 ===== -->
@@ -267,6 +272,8 @@ details.cols .gt{margin-top:8px}
     </div>
       <div class="gt">欄位設定</div>
       <div class="colgrid" id="colgrid"></div>
+      <div class="gt">抽血單位／正常值 <span class="hint">（灰色斜體＝預設值；貼上院內報告會自動更新；手動改過的不會被覆蓋）</span></div>
+      <div class="scroll" style="border:0"><table class="metat" id="metat"></table></div>
       <div class="bar">
         <input type="text" id="newlab" placeholder="新增抽血項目，例如 Alb、PT/INR、Glucose"><button id="addlab">加入抽血</button>
         <input type="text" id="newcol" placeholder="新增其他欄位，例如 換藥方式"><button id="addcol">加入欄位</button>
@@ -372,16 +379,32 @@ function labRegex(alias){
   // 頂層的「|」拆開：很短的名稱（Na、K、Mg、P…）要大小寫正確，長的不分大小寫
   const alts=[];let d=0,cur='';for(const ch of alias){if(ch==='('||ch==='[')d++;if(ch===')'||ch===']')d--;if(ch==='|'&&d===0){alts.push(cur);cur=''}else cur+=ch}alts.push(cur);
   const short=alts.filter(a=>a.replace(/\\./g,'').replace(/[^A-Za-z0-9]/g,'').length<=3),long=alts.filter(a=>!short.includes(a));
-  const tail='(?![A-Za-z])(?:\\s*[(（][A-Za-z]{1,6}[)）])?(?:\\s+(?:was|is|of|level))?\\s*[:：=]?\\s*([<>]?\\d+(?:\\.\\d+)?)(?!\\.?\\d|\\s*(?:pcs?|tabs?|caps?|amps?|vials?|#|顆|粒|包|錠|天|days?|mg(?!\\s*\\/)|g\\b|mcg|ml(?!\\s*\\/)|cc|U\\b|units?|hours?|hrs?|min)(?![A-Za-z]))(?:\\s*(\\*|↑|↓|\\(?[HL]\\)?(?![A-Za-z])))?';
+  const tail='(?![A-Za-z])(?:\\s*[(（][A-Za-z\\-]{1,8}[)）]|\\s*\\/\\s*[A-Za-z][A-Za-z\\-]{1,7}(?![A-Za-z]))?(?:\\s+(?:was|is|of|level))?\\s*[:：=]?\\s*([<>]?\\d+(?:\\.\\d+)?)(?!\\.?\\d|\\s*(?:pcs?|tabs?|caps?|amps?|vials?|#|顆|粒|包|錠|天|days?|mg(?!\\s*\\/)|g(?!\\s*\\/)\\b|mcg(?!\\s*\\/)|ml(?!\\s*\\/)|cc|U(?!\\s*\\/)\\b|units?|hours?|hrs?|min)(?![A-Za-z]))(?:\\s*(\\*|↑|↓|\\(?[HL]\\)?(?![A-Za-z])))?';
   const res=[];
   if(long.length)res.push(new RegExp('(?<![A-Za-z])(?:'+long.join('|')+')'+tail,'i'));
   if(short.length)res.push(new RegExp('(?<![A-Za-z])(?:'+short.map(a=>/^[A-Za-z0-9]+$/.test(a)&&a!==a.toUpperCase()?a+'|'+a.toUpperCase():a).join('|')+')'+tail));
   _labRe.set(alias,res);return res;
 }
+const UNIT_RE=/^\s*(%|fL|pg|sec|s|mmHg|ratio|(?:x?10\^?\d+|10\*\d+|K)?\s*\/\s*[uμµ]L|[A-Za-zμµ]{1,6}\s*\/\s*[A-Za-zμµ\d.]{1,6}(?:\s*\/\s*[\d.]+\s*m2|\/1\.73\s*m[2²])?)(?=\s|$)/;
+function labMetaFrom(rest){
+  rest=String(rest||'').replace(/^\s*(?:\*|↑|↓|\(?[HL]\)?)(?=\s|$)/,'');
+  const u=rest.match(UNIT_RE);let unit=u?u[1].replace(/\s+/g,''):'';if(u)rest=rest.slice(u[0].length);
+  const g=rest.match(/^\s*[(（\[]?\s*(\d+(?:\.\d+)?)\s*(?:-|–|~|～)\s*(\d+(?:\.\d+)?)\s*[)）\]]?(?=\s|$)/);
+  const g2=!g&&rest.match(/^\s*([<＜≦≤>＞≧≥])\s*=?\s*(\d+(?:\.\d+)?)(?=\s|$)/);
+  const ref=g&&+g[1]<+g[2]?g[1]+'–'+g[2]:g2?(/[<＜≦≤]/.test(g2[1])?'<':'>')+g2[2]:'';
+  return unit||ref?{unit,ref}:null;
+}
+function refFlag(v,ref){
+  const n=parseFloat(String(v).replace(/[<>]/,''));if(isNaN(n)||!ref)return '';
+  const a=String(ref).match(/^\s*(\d+(?:\.\d+)?)\s*[–\-~]\s*(\d+(?:\.\d+)?)\s*$/);if(a)return n<+a[1]?'L':n>+a[2]?'H':'';
+  const b=String(ref).match(/^\s*([<>≤≥])\s*(\d+(?:\.\d+)?)\s*$/);if(b)return /[<≤]/.test(b[1])?(n>+b[2]?'H':''):(n<+b[2]?'L':'');
+  return '';
+}
 function findLab(text,alias){
   let x=null;for(const re of labRegex(alias)){const m=text.match(re);if(m&&(!x||m.index<x.index))x=m}
   if(!x)return '';
   let flag=x[2]?x[2].replace(/[()]/g,'').toUpperCase():'';
+  findLab.meta=labMetaFrom(text.slice(x.index+x[0].length).split('\n')[0]);
   if(!flag){
     // 同一行後面有參考範圍（例如「3.4 mmol/L 3.5 - 5.1」）時，自己判斷 H／L
     const rest=text.slice(x.index+x[0].length).split('\n')[0];
@@ -395,7 +418,7 @@ function findLab(text,alias){
 const LAB_DICT=[
   ['eGFR','eGFR|GFR'],['Uric acid','Uric\\s*acid|UA'],['Cl','Cl|Chloride'],['Ca','Ca|Calcium'],['Mg','Mg|Magnesium'],['P','Phosphate|Phosphorus|IP|Pi|P(?=[ \\t]*\\t)'],
   ['HCO3','HCO3-?|Bicarbonate'],['pH','pH'],['pCO2','pCO2|PaCO2'],['pO2','pO2|PaO2'],['Lactate','Lactate|Lactic\\s*acid'],
-  ['ALP','ALP|Alk\\.?\\s*P(?:hos)?'],['GGT','GGT|r-GT|γ-GT|gamma-GT'],['T-bil','T-?bil|TBIL|Total\\s*bilirubin'],['D-bil','D-?bil|DBIL|Direct\\s*bilirubin'],
+  ['ALP','ALP|Alk(?:aline)?\\.?[\\s-]*P(?:hos(?:phatase)?)?'],['GGT','GGT|r-?GT|γ-?GT|gamma-?GT|Gamma[\\s-]*glutamyl\\s*transferase'],['T-bil','T-?Bil(?:irubin)?|TBIL|Total\\s*bil(?:irubin)?|Bil(?:irubin)?\\s*[,(（]?\\s*(?:T|Total)[)）]?'],['D-bil','D-?Bil(?:irubin)?|DBIL|Direct\\s*bil(?:irubin)?|Bil(?:irubin)?\\s*[,(（]?\\s*(?:D|Direct)[)）]?'],
   ['Amylase','Amylase'],['Lipase','Lipase'],['LDH','LDH|LD'],['CK','CK|CPK'],['Troponin','hs-?TnI|hs-?TnT|Troponin\\s*[IT]?'],['BNP','NT-?proBNP|BNP'],
   ['PT','PT'],['INR','INR|PT-?INR'],['aPTT','aPTT|APTT'],['D-dimer','D-?dimer'],['Fibrinogen','Fibrinogen'],
   ['PCT','PCT|Procalcitonin'],['ESR','ESR'],['Ferritin','Ferritin'],['Prealbumin','Prealbumin|PAB'],['Total protein','T-?Pro|Total\\s*protein|TP'],
@@ -552,12 +575,12 @@ function datePrefix(l,d){
 }
 /* 抽血：每一行找數值，日期取「同一行的日期」或「前面的 Lab(日期)／採檢日期 標題」，都沒有就用今天 */
 function parseLabsDated(text,labs,today){
-  const out={};let cur='',prev='';
+  const out={},meta={};let cur='',prev='';
   const segs=String(text).split('\n').flatMap(l=>l.length>140?l.split(/(?<=[.。;；])\s+/):[l]);
   for(const line of segs){
     const before=prev;if(line.trim())prev=line;
     const hits=[];
-    for(const L of labs){const got=L.parts.map(([nm,al])=>[nm,findLab(line,al)]).filter(p=>p[1]);if(got.length)hits.push([L,got])}
+    for(const L of labs){const got=L.parts.map(([nm,al])=>{const v=findLab(line,al);if(v&&findLab.meta){(meta[L.key]=meta[L.key]||{})[nm]=meta[L.key][nm]||findLab.meta}return [nm,v]}).filter(p=>p[1]);if(got.length)hits.push([L,got])}
     const d=(allDates(line,today)[0])||'';
     if(!hits.length){if(d&&/lab|檢驗|採檢|採血|抽血|報告|collect|^[\s\d\/\-.年月日:：()（）]+$/i.test(line)&&!/住院|入院|出院|手術|admi|discharge|OP|EDD/i.test(line+' '+(/^[\s\d\/\-.年月日:：()（）]+$/.test(line)?before:'')))cur=d;continue}
     const date=d||cur||today;
@@ -567,7 +590,7 @@ function parseLabsDated(text,labs,today){
       m.set(date,m.has(date)&&L.parts.length>1?mergeParts(m.get(date),val):val);
     }
   }
-  const r={};for(const k in out)r[k]=writeDated(out[k]);return r;
+  const r={};for(const k in out)r[k]=writeDated(out[k]);if(Object.keys(meta).length)r.__labmeta=meta;return r;
 }
 function parseLabs(text,labs){
   const r={};
@@ -920,8 +943,8 @@ let COLS=[
   {g:LAB,key:'k',label:'K',w:11,parts:[['K','K|Potassium']]},
   {g:LAB,key:'bun',label:'BUN',w:11,parts:[['BUN','BUN']]},
   {g:LAB,key:'cr',label:'Cr',w:11,parts:[['Cr','Cr|Creatinine|CRE']]},
-  {g:LAB,key:'got',label:'GOT',w:11,parts:[['GOT','GOT|SGOT|AST']]},
-  {g:LAB,key:'gpt',label:'GPT',w:11,parts:[['GPT','GPT|SGPT|ALT']]},
+  {g:LAB,key:'got',label:'GOT',w:11,parts:[['GOT','S-?GOT|GOT|AST|Aspartate\\s*aminotransferase']]},
+  {g:LAB,key:'gpt',label:'GPT',w:11,parts:[['GPT','S-?GPT|GPT|ALT|Alanine\\s*aminotransferase']]},
   {g:LAB,key:'alb',label:'Alb',w:11,parts:[['Alb','Alb|Albumin']]},
   {g:LAB,key:'a1c',label:'HbA1c',w:11,parts:[['HbA1c','HbA1c|A1c|Hb\\s*A1c']]},
   {g:LAB,key:'glu',label:'Glucose',w:11,parts:[['Glucose','Glucose|Glu|Sugar']]},
@@ -947,28 +970,58 @@ let COLS=[
 for(const c of COLS)if(c.internal)c.show=false;
 let rows=[],lastRow=null;
 /* ===== 復原 ===== */
-const undoStack=[];
+const undoStack=[],redoStack=[];
 const stateStr=()=>JSON.stringify([rows,COLS]);
 function snap(label){
   const st=stateStr();if(undoStack.length&&undoStack[undoStack.length-1].st===st)return;
-  undoStack.push({label,st,last:rows.indexOf(lastRow)});if(undoStack.length>50)undoStack.shift();updUndo();
+  undoStack.push({label,st,last:rows.indexOf(lastRow)});if(undoStack.length>50)undoStack.shift();redoStack.length=0;updUndo();
 }
 function updUndo(){
   const top=undoStack[undoStack.length-1];const b=document.getElementById('undo');if(!b)return;
   b.disabled=!top;b.title=top?`復原：${top.label}（Ctrl+Z）`:'沒有可以復原的動作';
+  const rt=redoStack[redoStack.length-1],rb=document.getElementById('redo');
+  if(rb){rb.disabled=!rt;rb.title=rt?`重做：${rt.label}（Ctrl+Y）`:'沒有可以重做的動作'}
+}
+function restore(s){const [r,c]=JSON.parse(s.st);rows=r;COLS=c;lastRow=s.last>=0?rows[s.last]:null;renderCols();render();updUndo()}
+function redo(){
+  const s=redoStack.pop();if(!s){updUndo();return toast('沒有可以重做的動作')}
+  undoStack.push({label:s.label,st:stateStr(),last:rows.indexOf(lastRow)});restore(s);toast('已重做：'+s.label);
 }
 function undo(){
   const cur=stateStr();let s;
   while((s=undoStack.pop())&&s.st===cur);
   if(!s){updUndo();return toast('沒有可以復原的動作')}
-  const [r,c]=JSON.parse(s.st);rows=r;COLS=c;lastRow=s.last>=0?rows[s.last]:null;
-  renderCols();render();updUndo();toast('已復原：'+s.label);
+  redoStack.push({label:s.label,st:cur,last:rows.indexOf(lastRow)});
+  restore(s);toast('已復原：'+s.label);
 }
 const today=()=>$('today').value||ymd(new Date());
 $('today').value=ymd(new Date());
 const filled=c=>rows.some(r=>c.auto?autoVal(c.key,r,today()):String(r[c.key]||'').trim());
 const vis=()=>COLS.filter(c=>c.show&&(!$('hideEmpty').checked||filled(c)));
 const labs=()=>COLS.filter(c=>c.parts);
+const DEF_META={WBC:['10^3/uL','4.0–10.0'],Hb:['g/dL','12–16'],PLT:['10^3/uL','150–400'],Seg:['%','40–75'],Band:['%','0–5'],Lym:['%','20–45'],Mono:['%','2–10'],Eos:['%','0–6'],Hct:['%','36–48'],MCV:['fL','80–100'],
+  CRP:['mg/dL','<0.5'],Na:['mmol/L','136–145'],K:['mmol/L','3.5–5.1'],Cl:['mmol/L','98–107'],Ca:['mg/dL','8.6–10.3'],Mg:['mg/dL','1.7–2.6'],P:['mg/dL','2.5–4.5'],
+  BUN:['mg/dL','7–20'],Cr:['mg/dL','0.6–1.2'],eGFR:['mL/min/1.73m²','>60'],'Uric acid':['mg/dL','3.5–7.2'],
+  GOT:['U/L','<40'],GPT:['U/L','<40'],ALP:['U/L','40–130'],GGT:['U/L','<50'],'T-bil':['mg/dL','0.2–1.2'],'D-bil':['mg/dL','<0.3'],Amylase:['U/L','<100'],Lipase:['U/L','<60'],LDH:['U/L','<250'],CK:['U/L','<200'],
+  Alb:['g/dL','3.5–5.0'],Prealbumin:['mg/dL','20–40'],'Total protein':['g/dL','6.0–8.3'],HbA1c:['%','<6.5'],Glucose:['mg/dL','70–100'],
+  INR:['','0.85–1.15'],aPTT:['sec','25–35'],PCT:['ng/mL','<0.5'],Lactate:['mmol/L','0.5–2.2'],ESR:['mm/hr','<20'],Ferritin:['ng/mL','30–400'],Zinc:['ug/dL','70–120'],TSH:['uIU/mL','0.4–4.0']};
+function getMeta(c,nm){const n=nm||c.label;const m=c.meta&&c.meta[n];if(m&&(m.unit||m.ref))return {...m,src:m.src||'report'};const d=DEF_META[n];return d?{unit:d[0],ref:d[1],src:'default'}:{unit:'',ref:'',src:''}}
+function learnMeta(list){
+  for(const o of list){if(!o||!o.__labmeta)continue;
+    for(const k in o.__labmeta){const c=COLS.find(c=>c.key===k);if(!c)continue;c.meta=c.meta||{};
+      for(const nm in o.__labmeta[k]){const old=c.meta[nm];if(old&&old.src==='user')continue;const m=o.__labmeta[k][nm];c.meta[nm]={unit:m.unit||(old&&old.unit)||'',ref:m.ref||(old&&old.ref)||'',src:'report'}}}
+    delete o.__labmeta;
+  }
+}
+/* 沒有 H／L 標記的數值，用正常值補上 */
+function addFlags(c,text){
+  const m=readDated(text,today());
+  for(const [d,v] of m){
+    if(c.parts.length>1){m.set(d,String(v).split(/\s+\/\s+/).map(p=>{const x=p.match(/^(\S+)\s+([<>]?\d+(?:\.\d+)?)(\s+\S+)?$/);if(!x||x[3])return p;const f=refFlag(x[2],getMeta(c,x[1]).ref);return f?p+' '+f:p}).join(' / '))}
+    else{const x=String(v).match(/^([<>]?\d+(?:\.\d+)?)$/);if(x){const f=refFlag(x[1],getMeta(c,null).ref);if(f)m.set(d,v+' '+f)}}
+  }
+  return writeDated(m);
+}
 const labsForParse=()=>labs().map(c=>({key:c.key,parts:c.parts})).concat(dictLabs(labs()));
 function ensureLabCols(objs){
   const ds=dictLabs(labs());
@@ -982,7 +1035,13 @@ const newKey=()=>'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,
 
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),Math.max(2800,t.length*90))}
 function groupsOf(cs){const g=[];for(const c of cs){const l=g[g.length-1];if(l&&l.label===c.g)l.span++;else g.push({label:c.g,span:1})}return g}
+function renderMeta(){
+  const rowsH=[];for(const c of COLS.filter(c=>c.parts))for(const [nm] of c.parts){const m=getMeta(c,c.parts.length>1?nm:null);
+    rowsH.push(`<tr><td><b>${esc(nm)}</b></td><td><input data-meta="${c.key}|${esc(nm)}" data-f="unit" value="${esc(m.unit)}" placeholder="單位" class="${m.src==='default'?'def':''}"></td><td><input data-meta="${c.key}|${esc(nm)}" data-f="ref" value="${esc(m.ref)}" placeholder="例如 3.5–5.1、<40、>60" class="${m.src==='default'?'def':''}"></td></tr>`)}
+  $('metat').innerHTML='<tr><th>項目</th><th>單位</th><th>正常值</th></tr>'+rowsH.join('');
+}
 function renderCols(){
+  setTimeout(()=>{if(!$('metat').contains(document.activeElement))renderMeta()});
   $('colgrid').innerHTML=groupsOf(COLS).map(g=>`<div class="grp"><b>${esc(g.label)}</b>${COLS.map((c,i)=>c.g===g.label&&!c.internal?`<label><input type="checkbox" data-c="${i}" ${c.show?'checked':''}> ${esc(c.label)}${c.auto?'（自動）':c.opt?'（選填）':''}</label>`:'').join('')}</div>`).join('');
 }
 function cellHtml(c,r){
@@ -1034,7 +1093,7 @@ function apply(ex,n){
   for(const k in n){
     if(!n[k]||(['mrn','bed','name'].includes(k)&&ex[k]&&!(k==='name'&&NOT_NAME.test(String(ex.name).trim()))))continue;
     const c=COLS.find(c=>c.key===k);
-    if(c&&c.parts)ex[k]=mergeDated(ex[k],n[k],today(),c.parts.length>1);
+    if(c&&c.parts)ex[k]=mergeDated(ex[k],addFlags(c,n[k]),today(),c.parts.length>1);
     else if(k==='examres')ex[k]=mergeLines(ex[k],n[k],today());
     else ex[k]=n[k];
   }
@@ -1051,7 +1110,7 @@ function merge(list,forced){
 }
 $('parse').onclick=()=>{snap('解析貼上的內容');
   const t=$('src').value;if(!t.trim())return toast('貼上區是空的');
-  let list=parseRecords(t,today(),labsForParse());ensureLabCols(list);
+  let list=parseRecords(t,today(),labsForParse());ensureLabCols(list);learnMeta(list);
   if(!list.length)return toast('沒有抓到任何病人。可以改用下方「手動填入」，或把這段文字（換成假資料）傳給開發者調整格式');
   let v=$('target').value;let forced=null,found='';
   // 沒有標題時：在文字裡找表格中已經有的病歷號或床號
@@ -1094,7 +1153,7 @@ $('pickbtns').addEventListener('click',e=>{if(e.target.closest('button[data-k]')
   const k=b.dataset.k,lbl=b.textContent,T=today();
   const done=m=>{lastRow=r;render();$('target').value=String(rows.indexOf(r));toast(m||`已填入「${lbl}」→ ${who(r)||'新病人'}`)};
   const lines=txt.split('\n').map(l=>l.trim()).filter(Boolean);
-  if(k==='__lab'){const got=parseLabsDated(txt,labsForParse(),T);ensureLabCols([got]);const ks=Object.keys(got);if(!ks.length)return toast('反白的文字裡沒有找到抽血數值（例如 WBC 12.3、K 3.1）');apply(r,got);return done(`已填入抽血：${ks.map(x=>COLS.find(c=>c.key===x).label).join('、')} → ${who(r)}`)}
+  if(k==='__lab'){const got=parseLabsDated(txt,labsForParse(),T);ensureLabCols([got]);learnMeta([got]);const ks=Object.keys(got);if(!ks.length)return toast('反白的文字裡沒有找到抽血數值（例如 WBC 12.3、K 3.1）');apply(r,got);return done(`已填入抽血：${ks.map(x=>COLS.find(c=>c.key===x).label).join('、')} → ${who(r)}`)}
   if(k==='examres'){r.examres=mergeLines(r.examres,lines.map(l=>datePrefix(l,T)).join('\n'),T);return done()}
   if(k==='op'||k==='opplan'){r[k]=mergeLines(r[k],lines.map(l=>datePrefix(l,T)).join('\n'),T);return done()}
   if(k==='consult'){r.consult=mergeConsults(r.consult,txt,T);return done()}
@@ -1155,6 +1214,12 @@ $('tbl').addEventListener('click',e=>{
   }
   const j=b.dataset.a==='up'?i-1:i+1;if(j<0||j>=rows.length)return;snap('調整順序');[rows[i],rows[j]]=[rows[j],rows[i]];render();
 });
+$('metat').addEventListener('change',e=>{
+  const el=e.target;if(!el.dataset.meta)return;snap('修改正常值');const [k,nm]=el.dataset.meta.split('|');const c=COLS.find(c=>c.key===k);if(!c)return;
+  const cur=getMeta(c,c.parts.length>1?nm:null);c.meta=c.meta||{};c.meta[nm]={unit:cur.unit,ref:cur.ref,src:'user'};c.meta[nm][el.dataset.f]=el.value.trim().replace(/\s*[-~～]\s*/,'–');
+  el.value=c.meta[nm][el.dataset.f];for(const x of $('metat').querySelectorAll(`input[data-meta="${k}|${nm}"]`))x.classList.remove('def');
+  setTimeout(render);toast(`已更新 ${nm} 的${el.dataset.f==='unit'?'單位':'正常值'}`);
+});
 $('colgrid').addEventListener('change',e=>{const i=e.target.dataset.c;if(i!=null){COLS[+i].show=e.target.checked;render()}});
 $('addlab').onclick=()=>{snap('新增抽血欄位');
   const l=$('newlab').value.trim();if(!l)return;
@@ -1197,7 +1262,7 @@ $('labAdd').onclick=()=>{snap('新增抽血');
     const at=COLS.map(c=>c.g).lastIndexOf(LAB)+1;const c={g:LAB,key:newKey(),label:item,w:12,show:true,parts:[[item,labAlias(item)]]};
     COLS.splice(at,0,c);o={nm:item,key:c.key,multi:false};renderCols();
   }
-  r[o.key]=mergeDated(r[o.key],mmdd(d)+' '+(o.multi?o.nm+' '+val2:val2),today(),o.multi);
+  {const c=COLS.find(c=>c.key===o.key);r[o.key]=mergeDated(r[o.key],addFlags(c,mmdd(d)+' '+(o.multi?o.nm+' '+val2:val2)),today(),o.multi);}
   lastRow=r;$('labVal').value='';render();$('labVal').focus();
   toast(`已加入 ${mmdd(d)} ${o.nm} ${val2}${val?'':'（數值之後再補）'}`);
 };
@@ -1429,7 +1494,7 @@ function labGrid(r){
   const dates=[...ds].filter(k=>k[0]!=='~').sort().reverse().concat([...ds].filter(k=>k[0]==='~'));
   const body=dates.map(d=>`<tr><td class="d">${d[0]==='~'?'未標日期':mmdd(d)}</td>${cols.map(({c,nm})=>{const v=labCell(r,c,nm,d);
     return `<td contenteditable="plaintext-only" spellcheck="false" data-lab="${c.key}" data-nm="${esc(nm||'')}" data-d="${esc(d)}" class="${FLAG_RE.test(v)?'hotv':''}">${esc(v)}</td>`}).join('')}</tr>`).join('');
-  return `<div class="gt">抽血</div><div class="labg"><table><thead><tr><th>日期</th>${cols.map(x=>`<th>${esc(x.label)}</th>`).join('')}</tr></thead><tbody>${body||`<tr><td class="d" colspan="${cols.length+1}">尚無資料，可用輸入區的「手動新增」</td></tr>`}</tbody></table></div>`;
+  return `<div class="gt">抽血</div><div class="labg"><table><thead><tr><th>日期</th>${cols.map(x=>{const m=getMeta(x.c,x.nm);return `<th>${esc(x.label)}${m.unit||m.ref?`<small class="${m.src==='default'?'def':''}" title="${m.src==='default'?'預設參考值；貼上院內報告後會換成院內值':m.src==='user'?'手動設定':'取自院內報告'}">${esc(m.unit)}${m.unit&&m.ref?'<br>':''}${esc(m.ref)}</small>`:''}</th>`}).join('')}</tr></thead><tbody>${body||`<tr><td class="d" colspan="${cols.length+1}">尚無資料，可用輸入區的「手動新增」</td></tr>`}</tbody></table></div>`;
 }
 function taskBlock(r){
   if(!COLS.find(c=>c.key==='tasks').show)return '';
@@ -1608,11 +1673,12 @@ document.addEventListener('beforeinput',e=>{
   if(!el.closest('#cards,#preview,#tbl'))return;editEl=el;snap('修改內容');
 });
 document.addEventListener('focusout',e=>{if(e.target===editEl)editEl=null});
-$('undo').onclick=undo;
+$('undo').onclick=undo;$('redo').onclick=redo;
 document.addEventListener('keydown',e=>{
-  if(!(e.ctrlKey||e.metaKey)||e.shiftKey||e.key.toLowerCase()!=='z')return;
+  if(!(e.ctrlKey||e.metaKey))return;const k=e.key.toLowerCase();
+  const isUndo=k==='z'&&!e.shiftKey,isRedo=k==='y'||(k==='z'&&e.shiftKey);if(!isUndo&&!isRedo)return;
   const t=e.target;if(t instanceof HTMLElement&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
-  e.preventDefault();undo();
+  e.preventDefault();isUndo?undo():redo();
 });
 updUndo();
 addEventListener('beforeunload',e=>{if(rows.length){e.preventDefault();e.returnValue=''}});
