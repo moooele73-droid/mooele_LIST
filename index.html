@@ -97,7 +97,7 @@ h2.sec{font-size:16px;margin:18px 0 8px}
 .pch [data-k]:empty::before{content:attr(title);opacity:.45;font-weight:400;font-size:13px}
 #preview [data-a=tgt]{display:none}
 .morebtn{justify-self:start;min-height:32px;padding:3px 12px;font-size:13px;color:var(--pri);border-style:dashed}
-.meds td{vertical-align:top}.meds td.wrap{white-space:normal;min-width:160px}.meds td.pre{white-space:pre-wrap;min-width:260px}.meds tr.off td{color:var(--mute);text-decoration:line-through}.meds tr.off td:last-child{text-decoration:none}
+.meds td{vertical-align:top}.meds td.b{font-weight:700}.meds td.wrap{white-space:normal;min-width:160px}.meds td.pre{white-space:pre-wrap;min-width:260px}.meds tr.off td{color:var(--mute);text-decoration:line-through}.meds tr.off td:last-child{text-decoration:none}
 button.mini{min-height:26px;padding:0 7px;font-size:12px}
 .tasks{list-style:none;margin:0;padding:0;display:grid;gap:2px}
 .tasks li{display:flex;align-items:flex-start;gap:8px;padding:3px 0}
@@ -132,7 +132,7 @@ details.cols .gt{margin-top:8px}
 <body>
 <header>
   <h1>病人清單</h1>
-  <p><span style="opacity:.7">v32</span></p>
+  <p><span style="opacity:.7">v37</span></p>
   <span class="badge" title="本頁以 Content-Security-Policy 封鎖所有網路連線">離線・資料不離開這台電腦</span>
 </header>
 <nav class="tabs" role="tablist">
@@ -160,6 +160,7 @@ details.cols .gt{margin-top:8px}
         <button role="tab" data-m="line" aria-selected="false">管路</button>
         <button role="tab" data-m="op" aria-selected="false">手術</button>
         <button role="tab" data-m="cs" aria-selected="false">會診</button>
+        <button role="tab" data-m="bs" aria-selected="false">血糖</button>
         <button role="tab" data-m="pick" aria-selected="false">反白填入</button>
         <span class="hint" id="mwho"></span>
       </div>
@@ -208,6 +209,15 @@ details.cols .gt{margin-top:8px}
         <datalist id="csWhos"><option value="ID"><option value="Derma"><option value="Meta"><option value="Nephro"><option value="CV"><option value="Chest"><option value="GI"><option value="Neuro"><option value="Psych"><option value="Rehab"><option value="Ortho"><option value="GS"><option value="CVS"><option value="Uro"><option value="GYN"><option value="ENT"><option value="Oph"><option value="Hemato-Onco"><option value="營養師"><option value="傷口護理師"><option value="社工"><option value="安寧"><option value="出院準備"></datalist>
         <input type="text" id="csVal" placeholder="內容：原因／建議（可留空）" style="flex:1;min-width:220px">
         <button id="csAdd">加入</button>
+      </div>
+      <div class="mpane bar" data-m="bs" hidden>
+        <input type="date" id="bsDate" aria-label="血糖日期">
+        <select id="bsSlot" aria-label="時段"><option>AC早</option><option>PC早</option><option>AC午</option><option>PC午</option><option>AC晚</option><option>PC晚</option><option>HS</option><option>隨機</option></select>
+        <input type="text" id="bsVal" inputmode="numeric" placeholder="數值 mg/dL" style="width:110px">
+        <input type="text" id="bsNote" list="bsNotes" placeholder="處置，例如 RI 4U（可留空）" style="width:200px">
+        <datalist id="bsNotes"><option value="RI 2U"><option value="RI 4U"><option value="RI 6U"><option value="RI 8U"><option value="NovoRapid 4U"><option value="Lantus 10U"><option value="D50W 1 amp"><option value="No insulin"></datalist>
+        <button id="bsAdd">加入</button>
+        <span class="hint">≥250 或 &lt;70 會標紅</span>
       </div>
       <div class="mpane" data-m="pick" hidden>
         <div class="hint" style="margin-bottom:6px">在貼上框反白一段文字，再點要填入的欄位。</div>
@@ -288,6 +298,13 @@ const INLINE={
 const BLOCK={
   dx:'主要診斷|入院診斷|出院診斷|Active\\s*problems?|診斷|Diagnos[ie]s|Impression|Imp\\.?|Dx|Assessment|A',
   dx2:'次要診斷|慢性疾病|慢性病|Inactive\\s*problems?|Underlying(?:\\s*diseases?)?|Comorbidit(?:y|ies)|Past\\s*(?:medical\\s*)?history|PMH|過去病史',
+  woundcare:'傷口照護|傷口護理|換藥方式|換藥|Wound\\s*care|Dressing(?:\\s*change)?',
+  procplan:'預計處置|處置計畫|Procedure\\s*plan|Planned\\s*procedures?',
+  o2:'氧氣使用|氧氣|氧療|O2\\s*therapy|Oxygen(?:\\s*therapy)?|O2',
+  diet:'飲食狀況|飲食|Diet|Nutrition',
+  chronic:'慢性病控制|慢性病追蹤|Chronic\\s*disease(?:\\s*control)?|BP\\s*control|血壓控制',
+  bs:'血糖紀錄|指尖血糖|手指血糖|Finger\\s*(?:stick|sugar)(?:\\s*(?:glucose|sugar))?|One\\s*touch|BS',
+  dm:'糖尿病(?:控制)?|血糖控制|血糖|DM\\s*control|DM|Diabetes(?:\\s*control)?|Glucose\\s*control|Sugar\\s*control',
   culture:'(?:Wound|Blood|Urine|Sputum|Pus|Tissue|Bone|Drain)?\\s*cultures?|Cx|細菌培養|傷口培養|血液培養|培養',
   abx:'抗生素|Antibiotics?|Abx|Anti',
   pain:'Pain\\s*control|疼痛控制|止痛|Analgesics?|Pain',
@@ -317,8 +334,8 @@ const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 
 function normDate(s,today){
   if(!s)return '';s=String(s);let y,m,d,x;
-  if(x=s.match(/(\d{4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/))[y,m,d]=[+x[1],+x[2],+x[3]];
-  else if(x=s.match(/(?:^|\D)(\d{2,3})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/))[y,m,d]=[+x[1]+1911,+x[2],+x[3]];
+  if(x=s.match(/(?<![\d.])((?:19|20)\d{2})(?:\s*([\/\-.])\s*(\d{1,2})\s*\2\s*|\s*年\s*(\d{1,2})\s*月\s*)(\d{1,2})(?![\d.])/))[y,m,d]=[+x[1],+(x[3]||x[4]),+x[5]];
+  else if(x=s.match(/(?<![\d.])(9\d|1[0-4]\d)(?:([\/\-.])(\d{1,2})\2|\s*年\s*(\d{1,2})\s*月\s*)(\d{1,2})(?![\d.])/))[y,m,d]=[+x[1]+1911,+(x[3]||x[4]),+x[5]];
   else if(x=s.match(/(?:^|\D)(20\d{2})(\d{2})(\d{2})(?!\d)/))[y,m,d]=[+x[1],+x[2],+x[3]];
   else if(x=s.match(/(?:^|\D)(1\d{2})(\d{2})(\d{2})(?!\d)/))[y,m,d]=[+x[1]+1911,+x[2],+x[3]];
   else if(x=s.match(/(?:^|[^\d\/])(\d{1,2})\s*[\/月]\s*(\d{1,2})(?![\d\/])/)){
@@ -329,7 +346,7 @@ function normDate(s,today){
   return y+'-'+pad(m)+'-'+pad(d);
 }
 function allDates(s,today){
-  const out=[];const re=/(\d{4}\s*[\/\-.年]\s*\d{1,2}\s*[\/\-.月]\s*\d{1,2}|\d{2,3}\s*[\/\-.年]\s*\d{1,2}\s*[\/\-.月]\s*\d{1,2}|(?<!\d)(?:20\d{6}|1\d{6})(?!\d)|(?<![\d\/])\d{1,2}\/\d{1,2}(?![\d\/]))/g;
+  const out=[];const re=/((?<![\d.])(?:19|20)\d{2}(?:\s*([\/\-.])\s*\d{1,2}\s*\2\s*|\s*年\s*\d{1,2}\s*月\s*)\d{1,2}(?![\d.])|(?<![\d.])(?:9\d|1[0-4]\d)(?:([\/\-.])\d{1,2}\3|\s*年\s*\d{1,2}\s*月\s*)\d{1,2}(?![\d.])|(?<!\d)(?:20\d{6}|1\d{6})(?!\d)|(?<![\d\/])\d{1,2}\/\d{1,2}(?![\d\/]))/g;
   let x;while(x=re.exec(s||'')){const v=normDate(x[1],today);if(v)out.push(v)}
   return out;
 }
@@ -349,16 +366,81 @@ function cutValue(rest){
   return rest.split(/\s{2,}|\t|[|，；;]/)[0].trim();
 }
 /* 抽血：labs = [{key, parts:[[顯示名, 別名regex], ...]}] */
-function findLab(text,alias){
-  const re=new RegExp('(?<![A-Za-z])(?:'+alias+')(?![A-Za-z])(?:\\s+(?:was|is|of|level))?\\s*[:：=]?\\s*([<>]?\\d+(?:\\.\\d+)?)(?!\\.?\\d|\\s*(?:pcs?|tabs?|caps?|amps?|vials?|#|顆|粒|包|錠|天|days?)(?![A-Za-z]))(?:\\s*(\\*|↑|↓|\\(?[HL]\\)?(?![A-Za-z])))?','i');
-  const x=text.match(re);if(!x)return '';
-  return x[1]+(x[2]?' '+x[2].replace(/[()]/g,'').toUpperCase():'');
+const _labRe=new Map();
+function labRegex(alias){
+  if(_labRe.has(alias))return _labRe.get(alias);
+  // 頂層的「|」拆開：很短的名稱（Na、K、Mg、P…）要大小寫正確，長的不分大小寫
+  const alts=[];let d=0,cur='';for(const ch of alias){if(ch==='('||ch==='[')d++;if(ch===')'||ch===']')d--;if(ch==='|'&&d===0){alts.push(cur);cur=''}else cur+=ch}alts.push(cur);
+  const short=alts.filter(a=>a.replace(/\\./g,'').replace(/[^A-Za-z0-9]/g,'').length<=3),long=alts.filter(a=>!short.includes(a));
+  const tail='(?![A-Za-z])(?:\\s*[(（][A-Za-z]{1,6}[)）])?(?:\\s+(?:was|is|of|level))?\\s*[:：=]?\\s*([<>]?\\d+(?:\\.\\d+)?)(?!\\.?\\d|\\s*(?:pcs?|tabs?|caps?|amps?|vials?|#|顆|粒|包|錠|天|days?|mg(?!\\s*\\/)|g\\b|mcg|ml(?!\\s*\\/)|cc|U\\b|units?|hours?|hrs?|min)(?![A-Za-z]))(?:\\s*(\\*|↑|↓|\\(?[HL]\\)?(?![A-Za-z])))?';
+  const res=[];
+  if(long.length)res.push(new RegExp('(?<![A-Za-z])(?:'+long.join('|')+')'+tail,'i'));
+  if(short.length)res.push(new RegExp('(?<![A-Za-z])(?:'+short.map(a=>/^[A-Za-z0-9]+$/.test(a)&&a!==a.toUpperCase()?a+'|'+a.toUpperCase():a).join('|')+')'+tail));
+  _labRe.set(alias,res);return res;
 }
+function findLab(text,alias){
+  let x=null;for(const re of labRegex(alias)){const m=text.match(re);if(m&&(!x||m.index<x.index))x=m}
+  if(!x)return '';
+  let flag=x[2]?x[2].replace(/[()]/g,'').toUpperCase():'';
+  if(!flag){
+    // 同一行後面有參考範圍（例如「3.4 mmol/L 3.5 - 5.1」）時，自己判斷 H／L
+    const rest=text.slice(x.index+x[0].length).split('\n')[0];
+    const g=rest.match(/^\s*(?:[A-Za-zμµ%\/^\d.×x]*[A-Za-zμµ%\/]+[A-Za-zμµ%\/^\d.]*\s+)?[(（\[]?\s*(\d+(?:\.\d+)?)\s*(?:-|–|~|～)\s*(\d+(?:\.\d+)?)\s*[)）\]]?/);
+    const v=parseFloat(x[1].replace(/[<>]/,''));
+    if(g&&!isNaN(v)){const lo=+g[1],hi=+g[2];if(lo<hi){if(v<lo)flag='L';else if(v>hi)flag='H'}}
+    else{const g2=rest.match(/^\s*(?:[A-Za-zμµ%\/^\d.]*[A-Za-zμµ%\/]+\S*\s+)?([<＜≦≤>＞≧≥])\s*=?\s*(\d+(?:\.\d+)?)/);if(g2&&!isNaN(v)){if(/[<＜≦≤]/.test(g2[1])&&v>+g2[2])flag='H';else if(/[>＞≧≥]/.test(g2[1])&&v<+g2[2])flag='L'}}
+  }
+  return x[1]+(flag?' '+flag:'');
+}
+const LAB_DICT=[
+  ['eGFR','eGFR|GFR'],['Uric acid','Uric\\s*acid|UA'],['Cl','Cl|Chloride'],['Ca','Ca|Calcium'],['Mg','Mg|Magnesium'],['P','Phosphate|Phosphorus|IP|Pi|P(?=[ \\t]*\\t)'],
+  ['HCO3','HCO3-?|Bicarbonate'],['pH','pH'],['pCO2','pCO2|PaCO2'],['pO2','pO2|PaO2'],['Lactate','Lactate|Lactic\\s*acid'],
+  ['ALP','ALP|Alk\\.?\\s*P(?:hos)?'],['GGT','GGT|r-GT|γ-GT|gamma-GT'],['T-bil','T-?bil|TBIL|Total\\s*bilirubin'],['D-bil','D-?bil|DBIL|Direct\\s*bilirubin'],
+  ['Amylase','Amylase'],['Lipase','Lipase'],['LDH','LDH|LD'],['CK','CK|CPK'],['Troponin','hs-?TnI|hs-?TnT|Troponin\\s*[IT]?'],['BNP','NT-?proBNP|BNP'],
+  ['PT','PT'],['INR','INR|PT-?INR'],['aPTT','aPTT|APTT'],['D-dimer','D-?dimer'],['Fibrinogen','Fibrinogen'],
+  ['PCT','PCT|Procalcitonin'],['ESR','ESR'],['Ferritin','Ferritin'],['Prealbumin','Prealbumin|PAB'],['Total protein','T-?Pro|Total\\s*protein|TP'],
+  ['Zinc','Zinc|Zn'],['Vit D','25-?OH\\s*Vit(?:amin)?\\s*D|Vit(?:amin)?\\s*D'],['TG','TG|Triglycerides?'],['Cholesterol','T-?CHO|Total\\s*cholesterol|Cholesterol'],
+  ['LDL','LDL-?C?'],['HDL','HDL-?C?'],['TSH','TSH'],['Free T4','Free\\s*T4|FT4'],['Hct','Hct|HCT|Hematocrit'],['MCV','MCV'],
+  ['Mono','Mono(?:cytes?)?'],['Eos','Eos(?:inophils?)?'],['Ammonia','NH3|Ammonia'],['Osm','Osm(?:olality)?'],['Vanco trough','Vanco(?:mycin)?\\s*trough']
+];
+function dictLabs(have){const hs=new Set(have.map(c=>c.label.toLowerCase()));return LAB_DICT.filter(([n])=>!hs.has(n.toLowerCase())).map(([n,a])=>({key:'d_'+n.replace(/[^A-Za-z0-9]/g,'').toLowerCase(),label:n,parts:[[n,a]]}))}
 const LAB_SYN={alb:'Alb|Albumin',albumin:'Alb|Albumin',zinc:'Zinc|Zn',zn:'Zinc|Zn',glucose:'Glucose|Glu|Sugar',glu:'Glucose|Glu',hba1c:'HbA1c|A1c',mg:'Mg|Magnesium',ca:'Ca|Calcium',p:'P|Phosphate|Phosphorus',pct:'PCT|Procalcitonin',procalcitonin:'PCT|Procalcitonin',esr:'ESR',lactate:'Lactate|Lactic acid',inr:'INR|PT-INR',ptt:'aPTT|PTT',tbil:'T-?bil|Total bilirubin',ck:'CK|CPK',prealbumin:'Prealbumin|PAB'};
-const labAlias=l=>LAB_SYN[String(l).toLowerCase()]||reEsc(l);
+const labAlias=l=>{const k=String(l).toLowerCase();const d=LAB_DICT.find(x=>x[0].toLowerCase()===k);return LAB_SYN[k]||(d&&d[1])||reEsc(l)};
 /* ---- 待辦事項：每行「[ ] 事項」或「[x] 事項」 ---- */
 function readTasks(t){return String(t||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const x=l.match(/^[\[［]\s*([xXvV✓✔]?)\s*[\]］]\s*(.*)$/)||l.match(/^([☐☑✅])\s*(.*)$/);return x?{done:/[xXvV✓✔☑✅]/.test(x[1]),text:x[2]}:{done:false,text:l}})}
 function writeTasks(a){return a.map(t=>(t.done?'[x] ':'[ ] ')+t.text).join('\n')}
+/* ---- 血糖紀錄：每行「MM/DD 時段 數值 處置」 ---- */
+const BS_SLOTS=['AC早','PC早','AC午','PC午','AC晚','PC晚','HS','隨機'];
+function slotOf(a,b){
+  a=String(a||'').toUpperCase();b=String(b||'').toLowerCase();
+  const t=/早|break|bf|^b$/.test(b)?'早':/午|lunch|^l$/.test(b)?'午':/晚|dinner|supper|^d$/.test(b)?'晚':'';
+  if(a==='HS'||/睡前/.test(a))return 'HS';
+  if(/空腹|FASTING/.test(a))return 'AC早';
+  if(a==='AC'||a==='PC')return t?a+t:a+'早';
+  return '隨機';
+}
+function readBS(t,today){
+  const out=[];
+  for(const raw of String(t||'').split('\n')){
+    let l=raw.trim();if(!l)continue;let d=today;
+    const x=l.match(DATED_LINE);if(x&&normDate(x[1],today)){d=normDate(x[1],today);l=x[2]}
+    const slotRe=new RegExp('(AC|PC|HS|睡前|空腹|fasting|隨機|random)\\s*(早|午|晚|breakfast|lunch|dinner|supper|BF|B|L|D)?\\s*[:：=]?\\s*(\\d{2,3})(?:\\s*mg\\/dl)?(?:\\s*[(（]?\\s*((?:RI|NPH|insulin|Novo\\w*|Huma\\w*|Lantus|Levemir|Apidra)[^,，;；)）]*)[)）]?)?','gi');
+    const cz=l.match(/^(\S+)\s+(\d{2,3})\s*(.*)$/);if(cz&&BS_SLOTS.includes(cz[1])&&!/(?:AC|PC|HS|睡前|空腹|隨機)\s*(?:早|午|晚)?\s*[:：=]?\s*\d{2,3}/i.test(cz[3])){out.push({d,slot:cz[1],val:cz[2],note:cz[3].trim()});continue}
+    let m,hit=false;
+    while(m=slotRe.exec(l)){hit=true;const sl=BS_SLOTS.includes(m[1]+(m[2]||''))?m[1]+(m[2]||''):slotOf(m[1],m[2]);out.push({d,slot:sl,val:m[3],note:(m[4]||'').trim()})}
+    if(!hit){
+      const y=l.match(/^(\S+)\s+(\d{2,3})\s*(.*)$/);
+      if(y&&BS_SLOTS.includes(y[1]))out.push({d,slot:y[1],val:y[2],note:y[3].trim()});
+      else{const z=l.match(/(\d{2,3})(?:\s*mg\/dl)?\s*(.*)$/i);if(z)out.push({d,slot:'隨機',val:z[1],note:z[2].trim()})}
+    }
+  }
+  return out;
+}
+function writeBS(es){
+  const m=new Map();for(const e of es)m.set(e.d+'|'+e.slot,e);
+  return [...m.values()].sort((a,b)=>b.d.localeCompare(a.d)||BS_SLOTS.indexOf(a.slot)-BS_SLOTS.indexOf(b.slot)).map(e=>`${mmdd(e.d)} ${e.slot} ${e.val}${e.note?' '+e.note:''}`).join('\n');
+}
+const bsHot=v=>{const n=+v;return n&&(n>=250||n<70)};
 /* ---- 會診：每筆「MM/DD 對象: 內容」，內容第二行起以兩個空白縮排 ---- */
 const CONSULT_HEAD=/^[-•·*\s]*(?:Consult(?:ed)?|會診)\s+([^\s,，:：]+(?:\s+(?!(?:on|at|for)\b)[A-Za-z]+-?[A-Za-z]*)?)(?:\s+(?:on|at|於)\s*([\d\/.\-]+))?\s*[:：]?\s*(.*)$/i;
 function readConsults(t,today){
@@ -503,6 +585,29 @@ function isLabLine(line,labs){
   }
   return false;
 }
+/* 敘述句裡的傷口照護、氧氣、飲食 */
+const O2_RE=/\b(n\/c|nasal\s*cannula|NC|simple\s*mask|venturi(?:\s*mask)?|NRM|non-?rebreather(?:\s*mask)?|HFNC|high[\s-]*flow(?:\s*nasal\s*cannula)?|trach(?:eostomy)?\s*mask|T-?piece|BiPAP|CPAP|ventilator|MV)\b\s*(?:with\s*)?((?:\d+(?:\.\d+)?\s*L(?:\s*\/\s*min|pm)?)|(?:FiO2\s*[:=]?\s*\d+\s*%?))?/i;
+function narrativeExtras(text,today){
+  const out={};const segs=String(text).split('\n').flatMap(l=>l.split(/(?<=[.。;；])\s+/));
+  const pre=(sen,v)=>{const d=allDates(sen,today)[0];return (d?mmdd(d)+' ':'')+v.trim()};
+  let wc=null;
+  for(const sen of segs){
+    const m=sen.match(/\bwound\s*care\b\s*(?:was\s+|is\s+)?(?:changed\s+to|switched\s+to|shifted\s+to|with|by|using|:|：)\s*([^.;\n]+)/i);
+    if(m){const v=pre(sen,m[1]);if(!wc||/^\d/.test(v))wc=v}
+  }
+  if(wc)out.woundcare=wc;
+  const spo=segs.find(x=>/SpO2|SaO2|血氧/i.test(x)&&O2_RE.test(x))||segs.find(x=>O2_RE.test(x)&&!/\bplan\b|arrange/i.test(x));
+  if(spo){const m=spo.match(O2_RE);out.o2=pre(spo,m[1]+(m[2]?' '+m[2].replace(/\s+/g,''):''))}
+  else{const ra=segs.find(x=>/\b(room\s*air|RA)\b/.test(x)&&/SpO2|SaO2|breath|chest|O2/i.test(x));if(ra)out.o2='Room air'}
+  let dt=null;
+  for(const sen of segs){
+    const m=sen.match(/\bdiet\s+(?:was\s+|is\s+)?(?:changed|switched|advanced|resumed|shifted)\s+(?:back\s+)?to\s+(?:an?\s+)?([^.;\n]+?)(?:\s+for\s+[^.;\n]*)?\s*(?:[.;]|$)/i)
+      ||sen.match(/\b(NPO|soft\s+diet|liquid\s+diet|full\s+liquid|regular\s+diet|DM\s+diet|low[\s-]salt\s+diet|renal\s+diet|high[\s-]calorie\s+diet|high[\s-]protein\s+diet|tube\s+feeding|NG\s+feeding|PEG\s+feeding)\b[^.;\n]{0,40}/i);
+    if(m){const v=pre(sen,m[1]||m[0]);if(!dt||/^\d/.test(v))dt=v}
+  }
+  if(dt)out.diet=dt;
+  return out;
+}
 /* 敘述句裡的影像檢查：「On 11/26, CT of … showed …」 */
 const IMG_RE=/\b(?:CT|CTA|MRI|MRA|X-?ray|CXR|KUB|Sono(?:graphy)?|Ultrasound|Echo(?:cardiography)?|Doppler|PET|Bone\s*scan|Angiography|Venography)\b/;
 function imagingFromNarrative(text,today){
@@ -537,6 +642,7 @@ function parseOne(text,today,labs){
     for(const [k,re] of BLOCK_RE){const x=line.match(re);if(x){hit=[k,x[2],x[1]||''];break}}
     if(hit){
       const [k,rest,paren]=hit;curK=k;
+      if(k==='bs'){const bd=allDates(paren,today)[0]||'';exDate=bd;cur=blocks[k]||(blocks[k]=[]);if(rest.trim())cur.push((bd&&!DATED_LINE.test(rest.trim())?mmdd(bd)+' ':'')+rest.trim());continue}
       if(k==='examres'){exDate=allDates(paren+' '+rest,today)[0]||today;cur=blocks[k]||(blocks[k]=[]);if(rest.trim())cur.push(datePrefix(rest.trim(),exDate));continue}
       if(k==='todo'){cur=blocks[k]||(blocks[k]=[]);const t=rest.trim();if(t&&!cur.includes(t))cur.push(t);continue}
       if(APPEND.has(k)){cur=blocks[k]||(blocks[k]=[]);const lt=line.trim().replace(/^[#*•·\-]+\s*/,'');if(rest.trim()&&!cur.includes(lt)&&!cur.includes(rest.trim()))cur.push((k==='lines'&&/^\s*(?:[#*•·\-]+\s*)?(?:管路|Lines?|Tubes?|Catheters?|Devices?)\s*[:：]/i.test(line))||k==='consult'?rest.trim():line.trim().replace(/^[#*•·\-]+\s*/,''));continue}
@@ -550,7 +656,7 @@ function parseOne(text,today,labs){
     }
     if(STOP.test(line)||LINE_INLINE.test(line)||isLabLine(line,labs)){cur=null;continue}
     if(!line.trim()){if(cur&&cur.length)cur=null;continue}
-    if(cur&&cur.length<(curK==='todo'||curK==='consult'?30:12)){const t=line.trim().replace(/^[＞>]+\s*/,'');if(t&&!cur.includes(t))cur.push(curK==='examres'?datePrefix(t,exDate||today):t)}
+    if(cur&&cur.length<(curK==='todo'||curK==='consult'?30:12)){const t=line.trim().replace(/^[＞>]+\s*/,'');if(t&&!cur.includes(t))cur.push(curK==='examres'?datePrefix(t,exDate||today):curK==='bs'&&exDate&&!DATED_LINE.test(t)?mmdd(exDate)+' '+t:t)}
   }
   for(const k in blocks)if(blocks[k].length)r[k]=blocks[k].join('\n');
   if(!r.mrn){
@@ -571,6 +677,8 @@ function parseOne(text,today,labs){
     if(sp){const d=normDate(sp[1],today);if(d){r.opdate=d;if(!r.op)r.op=sp[0].replace(/^s\/p\s*(and\s*)?/i,'').replace(/\s*[(（]?\s*(?:on|@)?\s*[\d\/.\-]+\s*[)）]?\s*$/,'').replace(/\s*[(（]\s*$/,'').trim()}}
   }
   if(r.consult)r.consult=writeConsults(readConsults(r.consult,today));
+  if(r.bs)r.bs=writeBS(readBS(r.bs,today));
+  Object.assign(r,Object.fromEntries(Object.entries(narrativeExtras(text,today)).filter(([k])=>!r[k])));
   const img=imagingFromNarrative(text,today);
   if(img)r.examres=r.examres?mergeLines(r.examres,img,today):img;
   Object.assign(r,parseLabsDated(text,labs||[],today));
@@ -580,6 +688,7 @@ function parseOne(text,today,labs){
 const NOT_NAME=/^(?:健保|全民健保|健保身分|自費|自付|榮民|榮眷|榮|公保|勞保|農保|福保|軍保|低收(?:入戶)?|中低收(?:入戶)?|重大傷病|重傷|一般|身障|身心障礙|外籍|職災|兒福|保險|健保卡|無健保|欠費|住院|出院|轉出|轉入|待床|急診)$/;
 const sexOf=s=>{s=String(s||'').replace(/[^A-Za-z\u4e00-\u9fff]/g,'');return /^(f|female|woman|女)/i.test(s)?'女':/^(m|male|man|男)/i.test(s)?'男':''};
 function finalize(r,text,today){
+  if(r.wound)r.wound=String(r.wound).split('\n').map(l=>l.replace(/^(?:Wound|傷口)\s*[:：]\s*/i,'')).join('\n');
   if(r.name&&NOT_NAME.test(String(r.name).trim()))delete r.name;
   if(r.agesex){if(!r.age)r.age=r.agesex;if(!r.sex)r.sex=r.agesex.replace(/\d+/g,'');delete r.agesex}
   if(!r.age){const x=(text||'').match(/(\d{1,3})\s*(?:y\/o|y\.o\.|yo|歲|-?\s*year-?\s*old)/i);if(x)r.age=x[1]}
@@ -801,6 +910,9 @@ let COLS=[
   {g:'待辦事項',key:'tasks',label:'待辦事項',w:36,sz:'l',alt:['待辦']},
   {g:'診斷',key:'dx',label:'主要診斷 (Active problem)',w:36,sz:'l',alt:['診斷']},
   {g:'診斷',key:'dx2',label:'次要診斷／慢性病 (Inactive)',w:28,sz:'l',opt:1},
+  {g:'診斷',key:'chronic',label:'慢性病控制',w:28,sz:'l',opt:1},
+  {g:'糖尿病／血糖',key:'dm',label:'糖尿病／血糖控制',w:30,sz:'l',opt:1},
+  {g:'糖尿病／血糖',key:'bs',label:'血糖紀錄',w:36,sz:'l',opt:1},
   {g:LAB,key:'cbc',label:'CBC',w:30,sz:'m',parts:[['WBC','WBC'],['Hb','Hb|Hgb'],['PLT','PLT|Plt']]},
   {g:LAB,key:'diff',label:'DC',w:24,sz:'m',parts:[['Seg','Seg|Neutrophils?|Neut'],['Band','Band'],['Lym','Lym|Lymphocytes?']]},
   {g:LAB,key:'crp',label:'CRP',w:12,parts:[['CRP','hs-?CRP|CRP']]},
@@ -811,6 +923,8 @@ let COLS=[
   {g:LAB,key:'got',label:'GOT',w:11,parts:[['GOT','GOT|SGOT|AST']]},
   {g:LAB,key:'gpt',label:'GPT',w:11,parts:[['GPT','GPT|SGPT|ALT']]},
   {g:LAB,key:'alb',label:'Alb',w:11,parts:[['Alb','Alb|Albumin']]},
+  {g:LAB,key:'a1c',label:'HbA1c',w:11,parts:[['HbA1c','HbA1c|A1c|Hb\\s*A1c']]},
+  {g:LAB,key:'glu',label:'Glucose',w:11,parts:[['Glucose','Glucose|Glu|Sugar']]},
   {g:'影像',key:'examres',label:'影像檢查結果（依日期）',w:40,sz:'l',alt:['檢查結果（依日期）','影像檢查結果','檢查結果']},
   {g:'藥物',key:'meds',label:'藥物（劑量／起訖／調整）',w:46,sz:'l',alt:['藥物']},
   {g:'會診',key:'consult',label:'會診（對象／內容）',w:44,sz:'l',alt:['會診']},
@@ -818,9 +932,13 @@ let COLS=[
   {g:'Infection',key:'abx',label:'Antibiotics（日期／劑量）',w:28,sz:'l',opt:1,alt:['抗生素']},
   {g:'處置與計畫',key:'pain',label:'Pain control',w:20,sz:'m',opt:1},
   {g:'處置與計畫',key:'exam',label:'預計檢查（日期／項目）',w:22,sz:'m',opt:1},
+  {g:'處置與計畫',key:'procplan',label:'預計處置',w:24,sz:'m',opt:1},
   {g:'處置與計畫',key:'opplan',label:'預計手術（日期／項目）',w:24,sz:'m',opt:1},
   {g:'管路',key:'lines',label:'管路（種類／放置日／量）',w:28,sz:'l',alt:['管路']},
+  {g:'一般狀況',key:'o2',label:'氧氣使用',w:16,sz:'m',opt:1},
+  {g:'一般狀況',key:'diet',label:'飲食狀況',w:20,sz:'m',opt:1},
   {g:'Wound',key:'wound',label:'Wound',w:30,sz:'l',alt:['傷口／皮瓣']},
+  {g:'Wound',key:'woundcare',label:'傷口照護',w:28,sz:'l',opt:1},
   {g:'手術',key:'op',label:'已完成手術（日期）',w:28,sz:'l',opt:1,alt:['手術']},
   {g:'手術',key:'opdate',label:'手術日',w:11,sz:'m',show:false,internal:1},
   {g:'手術',key:'pod',label:'POD',w:9,auto:1,opt:1},
@@ -851,6 +969,13 @@ $('today').value=ymd(new Date());
 const filled=c=>rows.some(r=>c.auto?autoVal(c.key,r,today()):String(r[c.key]||'').trim());
 const vis=()=>COLS.filter(c=>c.show&&(!$('hideEmpty').checked||filled(c)));
 const labs=()=>COLS.filter(c=>c.parts);
+const labsForParse=()=>labs().map(c=>({key:c.key,parts:c.parts})).concat(dictLabs(labs()));
+function ensureLabCols(objs){
+  const ds=dictLabs(labs());
+  for(const o of objs)for(const k in o){if(!k.startsWith('d_')||COLS.some(c=>c.key===k))continue;const d=ds.find(x=>x.key===k);if(!d)continue;
+    const at=COLS.map(c=>c.g).lastIndexOf(LAB)+1;COLS.splice(at,0,{g:LAB,key:d.key,label:d.label,w:11,show:true,parts:d.parts})}
+  renderCols();
+}
 const okAllergy=v=>!v||/^\s*(nkda|nka|none|nil|no|無|否|未知|-)\s*$/i.test(v);
 const isHot=(c,v)=>c.g===LAB&&FLAG_RE.test(String(v||'').split('\n')[0]);
 const newKey=()=>'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -894,6 +1019,10 @@ function guessPatient(text){
   const T=cleanText(text).toUpperCase();const re=s=>new RegExp('(?<![A-Z0-9])'+s+'(?![A-Z0-9])');
   const byMrn=rows.filter(r=>r.mrn&&r.mrn.replace(/\s/g,'').length>=3&&re(reEsc(r.mrn.replace(/\s/g,'').toUpperCase())).test(T));
   if(byMrn.length===1)return [byMrn[0],'病歷號 '+byMrn[0].mrn];
+  // 姓名（完整姓名，或遮蔽後「陳xxx」對到同姓的唯一病人時不採用，避免猜錯）
+  const plain=cleanText(text);
+  const byName=rows.filter(r=>r.name&&r.name.length>=2&&!/[xXＯ○*＊]/.test(r.name)&&plain.includes(r.name));
+  if(byName.length===1&&!byMrn.length)return [byName[0],'姓名 '+byName[0].name];
   if(byMrn.length>1)return null;
   const bedPat=r=>{const m=String(r.bed||'').toUpperCase().match(/^(?:(\d{1,2}[A-Z]{1,2})\s*)?(\d{1,3})-(\d{1,2})$/);if(!m)return null;
     const b=m[2].replace(/^0+/,'')+'\\s*-\\s*'+m[3];return re((m[1]?'(?:'+m[1]+'[\\s-]*)?':'')+'0*'+b)};
@@ -922,7 +1051,7 @@ function merge(list,forced){
 }
 $('parse').onclick=()=>{snap('解析貼上的內容');
   const t=$('src').value;if(!t.trim())return toast('貼上區是空的');
-  let list=parseRecords(t,today(),labs().map(c=>({key:c.key,parts:c.parts})));
+  let list=parseRecords(t,today(),labsForParse());ensureLabCols(list);
   if(!list.length)return toast('沒有抓到任何病人。可以改用下方「手動填入」，或把這段文字（換成假資料）傳給開發者調整格式');
   let v=$('target').value;let forced=null,found='';
   // 沒有標題時：在文字裡找表格中已經有的病歷號或床號
@@ -965,13 +1094,14 @@ $('pickbtns').addEventListener('click',e=>{if(e.target.closest('button[data-k]')
   const k=b.dataset.k,lbl=b.textContent,T=today();
   const done=m=>{lastRow=r;render();$('target').value=String(rows.indexOf(r));toast(m||`已填入「${lbl}」→ ${who(r)||'新病人'}`)};
   const lines=txt.split('\n').map(l=>l.trim()).filter(Boolean);
-  if(k==='__lab'){const got=parseLabsDated(txt,labs().map(c=>({key:c.key,parts:c.parts})),T);const ks=Object.keys(got);if(!ks.length)return toast('反白的文字裡沒有找到抽血數值（例如 WBC 12.3、K 3.1）');apply(r,got);return done(`已填入抽血：${ks.map(x=>COLS.find(c=>c.key===x).label).join('、')} → ${who(r)}`)}
+  if(k==='__lab'){const got=parseLabsDated(txt,labsForParse(),T);ensureLabCols([got]);const ks=Object.keys(got);if(!ks.length)return toast('反白的文字裡沒有找到抽血數值（例如 WBC 12.3、K 3.1）');apply(r,got);return done(`已填入抽血：${ks.map(x=>COLS.find(c=>c.key===x).label).join('、')} → ${who(r)}`)}
   if(k==='examres'){r.examres=mergeLines(r.examres,lines.map(l=>datePrefix(l,T)).join('\n'),T);return done()}
   if(k==='op'||k==='opplan'){r[k]=mergeLines(r[k],lines.map(l=>datePrefix(l,T)).join('\n'),T);return done()}
   if(k==='consult'){r.consult=mergeConsults(r.consult,txt,T);return done()}
   if(k==='lines'||k==='culture'){r[k]=mergeLines(r[k],lines.join('\n'),T);return done()}
   if(k==='tasks'){const ts=readTasks(r.tasks);for(const l of lines)ts.push({done:false,text:l.replace(/^[-•·*\d.)\s]+/,'')});r.tasks=writeTasks(ts);return done()}
   if(k==='meds'){const ms=readMeds(r.meds,T);for(const l of lines){const x=l.replace(/^[-•·*＞>\s]+/,'');const m=x.match(/^([A-Za-z][\w\-./]*(?:\s+[A-Z][a-z]+)?)\s*(.*)$/);ms.push({name:m?m[1]:x,dose:m?m[2]:'',start:'',stop:'',hist:[]})}r.meds=writeMeds(ms);return done()}
+  if(k==='bs'){r.bs=writeBS(readBS(r.bs,T).concat(readBS(txt,T)));return done()}
   if(k==='age'){const x=txt.match(/\d{1,3}/);r.age=x?x[0]:txt;return done()}
   if(k==='sex'){r.sex=sexOf(txt)||txt;return done()}
   const c=COLS.find(c=>c.key===k);
@@ -1039,12 +1169,13 @@ $('addcol').onclick=()=>{snap('新增欄位');
   COLS.push({g:'自訂',key:newKey(),label:l,w:18,sz:'m',show:true});$('newcol').value='';renderCols();render();
 };
 $('sort').onclick=()=>{snap('依床號排序');rows.sort((a,b)=>(a.bed||'~').localeCompare(b.bed||'~','zh-Hant',{numeric:true}));render()};
-$('today').onchange=()=>{$('labDate').value=today();$('imgDate').value=today();$('medDate').value=today();$('opDate').value=today();$('csDate').value=today();render()};
+$('today').onchange=()=>{$('labDate').value=today();$('imgDate').value=today();$('medDate').value=today();$('opDate').value=today();$('csDate').value=today();$('bsDate').value=today();render()};
 $('hideEmpty').onchange=render;
 /* 手動加抽血 */
 $('labDate').value=today();
 function labOptions(){
   const o=[];for(const c of COLS.filter(c=>c.parts))for(const [nm] of c.parts)o.push({nm,key:c.key,multi:c.parts.length>1});
+  for(const d of dictLabs(labs()))o.push({nm:d.label,key:d.key,multi:false,dict:d});
   return o;
 }
 function refreshLabForm(){
@@ -1061,6 +1192,7 @@ $('labAdd').onclick=()=>{snap('新增抽血');
   if(!item)return toast('請輸入項目');
   const val2=val||'待補';
   let o=labOptions().find(o=>o.nm.toLowerCase()===item.toLowerCase());
+  if(o&&o.dict){ensureLabCols([{[o.key]:1}]);o={nm:o.nm,key:o.key,multi:false}}
   if(!o){
     const at=COLS.map(c=>c.g).lastIndexOf(LAB)+1;const c={g:LAB,key:newKey(),label:item,w:12,show:true,parts:[[item,labAlias(item)]]};
     COLS.splice(at,0,c);o={nm:item,key:c.key,multi:false};renderCols();
@@ -1154,6 +1286,19 @@ $('csAdd').onclick=()=>{snap('新增會診');
   toast(`已加入會診：${line}`);
 };
 $('csVal').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)$('csAdd').click()});
+$('bsDate').value=today();
+$('bsAdd').onclick=()=>{snap('新增血糖');
+  const v=$('target').value,r=v==='auto'?lastRow:v==='new'?null:rows[+v];
+  if(!r)return toast('請先在上方「這段屬於」選病人');
+  const val=$('bsVal').value.trim(),note=$('bsNote').value.trim(),sl=$('bsSlot').value,d=$('bsDate').value||today();
+  if(!/^\d{2,3}$/.test(val))return toast('請輸入血糖數值（2–3 位數）');
+  const es=readBS(r.bs,today()).filter(e=>!(e.d===d&&e.slot===sl));es.push({d,slot:sl,val,note});r.bs=writeBS(es);
+  lastRow=r;$('bsVal').value='';$('bsNote').value='';
+  const i=BS_SLOTS.indexOf(sl);if(i<BS_SLOTS.length-2)$('bsSlot').value=BS_SLOTS[i+1];
+  render();$('bsVal').focus();toast(`已加入血糖 ${mmdd(d)} ${sl} ${val}${note?' '+note:''}${bsHot(val)?'（異常）':''}`);
+};
+$('bsVal').addEventListener('keydown',e=>{if(e.key==='Enter')$('bsAdd').click()});
+$('bsNote').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)$('bsAdd').click()});
 $('lineVal').addEventListener('keydown',e=>{if(e.key==='Enter')$('lineAdd').click()});
 $('imgVal').addEventListener('keydown',e=>{if(e.key==='Enter')$('imgAdd').click()});
 $('labVal').addEventListener('keydown',e=>{if(e.key==='Enter')$('labAdd').click()});
@@ -1292,6 +1437,22 @@ function taskBlock(r){
   return `<div class="gt">待辦事項</div><ul class="tasks">${ts.map((t,j)=>`<li class="${t.done?'done':''}"><input type="checkbox" data-task="${j}" ${t.done?'checked':''} aria-label="完成"><span contenteditable="plaintext-only" spellcheck="false" data-taskt="${j}">${esc(t.text)}</span><button data-a="taskdel" data-j="${j}" class="warn mini" aria-label="刪除這項待辦">✕</button></li>`).join('')}
   <li class="add"><input type="text" data-taskadd placeholder="＋ 新增待辦，按 Enter（例如 f/u CBC、換藥、會診 ID）"></li></ul>`;
 }
+function dmBlock(r){
+  const cd=COLS.find(c=>c.key==='dm'),cb=COLS.find(c=>c.key==='bs');let h='';
+  const es=readBS(r.bs,today());const hasDm=String(r.dm||'').trim();
+  if(!hasDm&&!es.length&&hide())return '';
+  h+='<div class="gt">糖尿病／血糖</div>';
+  if(cd.show&&(hasDm||!hide()))h+=`<div class="f"><span>控制情形</span><div class="v" contenteditable="plaintext-only" spellcheck="false" data-k="dm">${esc(r.dm||'')}</div></div>`;
+  if(cb.show){
+    if(!es.length){if(!hide())h+='<div class="hint">尚無血糖紀錄，可用輸入區的「手動新增 → 血糖」</div>'}
+    else{
+      const slots=BS_SLOTS.filter(sl=>!hide()||es.some(e=>e.slot===sl)),dates=[...new Set(es.map(e=>e.d))].sort().reverse();
+      h+=`<div class="labg"><table class="bst"><thead><tr><th>日期</th>${slots.map(sl=>`<th>${sl}</th>`).join('')}</tr></thead><tbody>${dates.map(d=>`<tr><td class="d">${mmdd(d)}</td>${slots.map(sl=>{const e=es.find(x=>x.d===d&&x.slot===sl);const v=e?e.val+(e.note?' '+e.note:''):'';
+        return `<td contenteditable="plaintext-only" spellcheck="false" data-bs="${d}|${sl}" class="${e&&bsHot(e.val)?'hotv':''}">${esc(v)}</td>`}).join('')}</tr>`).join('')}</tbody></table></div>`;
+    }
+  }
+  return h;
+}
 function csTable(r){
   if(!COLS.find(c=>c.key==='consult').show)return '';
   const es=readConsults(r.consult,today());
@@ -1315,7 +1476,8 @@ function medTable(r){
   return `<div class="gt">藥物</div><div class="labg"><table class="meds medt"><thead><tr><th>藥名</th><th>目前劑量</th><th>開始</th><th>停止</th><th>天數</th><th>劑量調整</th><th></th></tr></thead><tbody>${ms.map((m,j)=>{
     const end=m.stop&&m.stop<t?m.stop:t;const dn=m.start?dayDiff(m.start,end)+1:'';
     const off=m.stop&&m.stop<=t;
-    return `<tr class="${off?'off':''}"><td><b>${esc(m.name)}</b></td><td>${esc(m.dose)}</td><td>${m.start?mmdd(m.start):''}</td><td>${m.stop?mmdd(m.stop):''}</td><td>${dn!==''&&dn>0?'D'+dn:''}</td><td class="wrap">${m.hist.length>1?esc(m.hist.map(h=>(h.d?mmdd(h.d)+' ':'')+h.dose).join(' → ')):''}</td><td><button data-a="meddel" data-j="${j}" aria-label="刪除這筆藥物" class="warn mini">✕</button></td></tr>`}).join('')}</tbody></table></div>`;
+    const ed=(f,v,cls)=>`<td contenteditable="plaintext-only" spellcheck="false" data-med="${j}" data-f="${f}"${cls?` class="${cls}"`:''}>${esc(v)}</td>`;
+    return `<tr class="${off?'off':''}">${ed('name',m.name,'b')}${ed('dose',m.dose)}${ed('start',m.start?mmdd(m.start):'')}${ed('stop',m.stop?mmdd(m.stop):'')}<td>${dn!==''&&dn>0?'D'+dn:''}</td>${ed('hist',m.hist.length>1?m.hist.map(h=>(h.d?mmdd(h.d)+' ':'')+h.dose).join(' → '):'','wrap')}<td><button data-a="meddel" data-j="${j}" aria-label="刪除這筆藥物" class="warn mini">✕</button></td></tr>`}).join('')}</tbody></table></div>`;
 }
 function card(r){
   cardCtx=r;const i=rows.indexOf(r);
@@ -1329,12 +1491,13 @@ function card(r){
     if(g.label==='藥物'){body+=medTable(r);continue}
     if(g.label==='影像'){body+=imgTable(r);continue}
     if(g.label==='會診'){body+=csTable(r);continue}
-    const fs=COLS.filter(c=>c.g===g.label&&c.show&&!c.auto&&!c.parts&&!['meds','examres','tasks','consult'].includes(c.key)&&!HEAD_KEYS.includes(c.key)&&(!hide()||String(r[c.key]||'').trim()));
+    if(g.label==='糖尿病／血糖'){body+=dmBlock(r);continue}
+    const fs=COLS.filter(c=>c.g===g.label&&c.show&&!c.auto&&!c.parts&&!['meds','examres','tasks','consult','dm','bs'].includes(c.key)&&!HEAD_KEYS.includes(c.key)&&(!hide()||String(r[c.key]||'').trim()));
     if(!fs.length)continue;
     body+=`<div class="gt">${esc(g.label)}</div>`+fs.map(c=>`<div class="f"><span>${esc(c.label.replace(/\s*[（(].*$/,''))}</span><div class="v" contenteditable="plaintext-only" spellcheck="false" data-k="${c.key}">${esc(r[c.key]||'')}</div></div>`).join('');
   }
   let nEmpty=0;
-  if($('hideEmpty').checked){cardCtx=null;nEmpty=COLS.filter(c=>c.show&&!c.auto&&!c.parts&&!['meds','examres','tasks','consult'].includes(c.key)&&!HEAD_KEYS.includes(c.key)&&!String(r[c.key]||'').trim()).length;cardCtx=r}
+  if($('hideEmpty').checked){cardCtx=null;nEmpty=COLS.filter(c=>c.show&&!c.auto&&!c.parts&&!['meds','examres','tasks','consult','bs'].includes(c.key)&&!HEAD_KEYS.includes(c.key)&&!String(r[c.key]||'').trim()).length;cardCtx=r}
   const more=$('hideEmpty').checked&&(nEmpty||openAll.has(r))?`<button class="morebtn" data-a="more">${openAll.has(r)?'收起空白欄位':`顯示空白欄位（${nEmpty} 個）`}</button>`:'';
   cardCtx=null;
   return `<article class="pc${folded.has(r)?' folded':''}" data-i="${i}">${head}<div class="pcb">${body||'<div class="hint">目前只有基本資料。到輸入區貼這位病人的 note 或報告，或按下方按鈕直接填。</div>'}${more}</div></article>`;
@@ -1343,8 +1506,8 @@ function pickGroups(){
   const L=k=>{const c=COLS.find(c=>c.key===k);return c?c.label.replace(/\s*[（(].*$/,'').trim():k};
   const G=[
     ['基本',[['mrn','病歷號'],['name','姓名'],['age','年齡'],['sex','性別'],['bed','床號'],['vs','主治'],['admit','住院日期'],['dcdate','預計出院']]],
-    ['病情',[['dx','Active problem'],['dx2','Underlying'],['wound','Wound'],['lines','管路／Drainage']]],
-    ['治療',[['abx','Antibiotics'],['culture','Culture'],['meds','藥物'],['pain','Pain control'],['consult','會診'],['op','已完成手術'],['opplan','預計手術']]],
+    ['病情',[['dx','Active problem'],['dx2','Underlying'],['chronic','慢性病控制'],['dm','糖尿病／血糖'],['bs','血糖紀錄'],['wound','Wound'],['woundcare','傷口照護'],['lines','管路／Drainage'],['o2','氧氣'],['diet','飲食']]],
+    ['治療',[['abx','Antibiotics'],['culture','Culture'],['meds','藥物'],['pain','Pain control'],['consult','會診'],['op','已完成手術'],['opplan','預計手術'],['procplan','預計處置']]],
     ['檢查',[['__lab','抽血（自動拆項目）'],['examres','影像'],['exam','預計檢查']]],
     ['其他',[['tasks','待辦事項'],['todo','Plan'],['resp','主責']]]
   ];
@@ -1369,6 +1532,19 @@ for(const box of [$('cards'),$('preview')]){
     const el=e.target,pc=el.closest('.pc');if(!pc)return;const r=rows[+pc.dataset.i];if(!r)return;
     if(el.dataset.k)r[el.dataset.k]=el.innerText.replace(/\n$/,'');
     else if(el.dataset.taskt!=null){const ts=readTasks(r.tasks);if(ts[+el.dataset.taskt]){ts[+el.dataset.taskt].text=el.innerText.replace(/\s+/g,' ').trim();r.tasks=writeTasks(ts)}}
+    else if(el.dataset.bs!=null){
+      const [d,sl]=el.dataset.bs.split('|');const es=readBS(r.bs,today()).filter(e=>!(e.d===d&&e.slot===sl));
+      const v=el.innerText.replace(/\s+/g,' ').trim(),x=v.match(/^(\d{2,3})\s*(.*)$/);
+      if(x)es.push({d,slot:sl,val:x[1],note:x[2]});r.bs=writeBS(es);el.classList.toggle('hotv',!!(x&&bsHot(x[1])));
+    }
+    else if(el.dataset.med!=null){
+      const ms=readMeds(r.meds,today()),m=ms[+el.dataset.med];if(!m)return;const v=el.innerText.replace(/\s+/g,' ').trim(),f=el.dataset.f;
+      if(f==='name')m.name=v;
+      else if(f==='dose'){m.dose=v;if(m.hist.length)m.hist[m.hist.length-1].dose=v}
+      else if(f==='start'||f==='stop'){if(!v)m[f]='';else{const d=normDate(v,today());if(d)m[f]=d}}
+      else if(f==='hist'){m.hist=v?v.split(/\s*(?:→|->)\s*/).filter(Boolean).map(h=>{const x=h.match(/^(\S+)\s+(.*)$/);const d=x&&normDate(x[1],today());return d?{d,dose:x[2]}:{d:'',dose:h}}):[];if(m.hist.length)m.dose=m.hist[m.hist.length-1].dose}
+      r.meds=writeMeds(ms);
+    }
     else if(el.dataset.cs!=null){
       const es=readConsults(r.consult,today()),e=es[+el.dataset.cs];if(!e)return;const v=el.innerText;
       if(el.dataset.f==='d')e.d=normDate(v.trim(),today())||e.d;else if(el.dataset.f==='who')e.who=v.replace(/\s+/g,' ').trim();else e.lines=v.split('\n').map(x=>x.trim()).filter(Boolean);
