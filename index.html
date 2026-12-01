@@ -107,6 +107,8 @@ button.mini{min-height:26px;padding:0 7px;font-size:12px}
 .tasks li.add input{flex:1;font-size:14px;min-height:30px;padding:3px 8px;border-style:dashed}
 .pill.todo{background:var(--hot)}
 .tabs .redo{margin-left:6px!important}
+.lsbadge{margin-left:auto;align-self:center;color:#bfe8c8;font-size:13px;font-weight:600;white-space:nowrap}
+.lsbadge:not([hidden])+.undo{margin-left:10px}
 .tabs .undo{margin-left:auto;align-self:center;min-height:32px;padding:3px 12px;border-radius:7px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.4);color:#fff;font-weight:600;font-size:14px}
 .tabs .undo:disabled{opacity:.4;cursor:default}
 .manual{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:6px 12px 4px;margin-top:6px}
@@ -136,6 +138,8 @@ details.cols .gt{margin-top:8px}
 .cft{width:100%;min-width:0;background:var(--bg)}.cft td{vertical-align:top;max-width:360px}
 .cft label{display:flex;gap:6px;align-items:flex-start;cursor:pointer}.cft label span{white-space:pre-wrap}.cft small{display:block;color:var(--mute);font-size:11px}
 .cft input{margin-top:4px;flex:none}
+.restore{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border:2px solid var(--pri);background:var(--pri2);border-radius:10px;padding:10px 14px;margin-bottom:14px}
+.hint.ok{color:#2e7d4f;font-weight:600}
 .hotv{color:var(--hot);font-weight:700;background:var(--hotbg)}
 @media(max-width:600px){.f{grid-template-columns:1fr;gap:0}.acts{margin-left:0}}
 .notes{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;align-items:start}
@@ -182,17 +186,23 @@ details.cols .gt{margin-top:8px}
 <body>
 <header>
   <h1>病人清單</h1>
-  <p><span style="opacity:.7">v45</span></p>
+  <p><span style="opacity:.7">v46</span></p>
   <span class="badge" title="本頁以 Content-Security-Policy 封鎖所有網路連線">離線・資料不離開這台電腦</span>
 </header>
 <nav class="tabs" role="tablist">
   <button role="tab" id="tab-in" data-v="in" aria-selected="true">輸入區</button>
   <button role="tab" id="tab-sum" data-v="sum" aria-selected="false">總整區 <span id="ncount"></span></button>
   <button role="tab" id="tab-note" data-v="note" aria-selected="false">筆記</button>
+  <span class="lsbadge" id="lsBadge" hidden title="本機加密保存已開啟">● 自動保存中</span>
   <button id="undo" class="undo" disabled title="復原上一個動作（Ctrl+Z）">↶ 復原</button>
   <button id="redo" class="undo redo" disabled title="重做（Ctrl+Y）">↷ 重做</button>
 </nav>
 <main>
+  <div class="restore" id="restore" hidden>
+    <b>這台電腦有上次加密保存的資料</b><span class="hint">保存時間 <span id="rsTime"></span></span>
+    <input type="password" id="rpw" placeholder="輸入密碼還原" autocomplete="current-password" style="width:200px">
+    <button class="pri" id="rsGo">還原</button><button id="rsLater">先不要</button>
+  </div>
   <!-- ===== 輸入區 ===== -->
   <section id="v-in">
     <textarea id="src" placeholder="貼上病人列表、Admission／Progress note 或檢驗報告。多位病人之間可用一行 === 分隔。"></textarea>
@@ -329,6 +339,15 @@ details.cols .gt{margin-top:8px}
         <button class="warn" id="wipe">清除全部</button>
       </div>
       <div class="bar sync">
+        <b>本機加密保存</b>
+        <span class="hint" id="lsState">未開啟</span>
+        <input type="password" id="lpw" placeholder="設定密碼（至少 6 字）" autocomplete="new-password" style="width:200px">
+        <button class="pri" id="lsOn">開啟自動保存</button>
+        <button id="lsLock" hidden title="保存後清空畫面，離開座位時用">保存並鎖定</button>
+        <button class="warn" id="lsOff" hidden>停止並刪除本機資料</button>
+        <span class="hint" style="flex-basis:100%">開啟後每幾秒自動加密存在這台電腦的瀏覽器裡，關掉網頁再打開，輸入密碼就能還原。密碼忘了就救不回來；換電腦請用下面的加密匯出。</span>
+      </div>
+      <div class="bar sync">
       <b>加密同步</b>
       <input type="password" id="pw" placeholder="密碼（兩台裝置要輸入一樣的）" autocomplete="new-password" style="width:min(260px,100%)">
       <button id="encOut">加密匯出</button>
@@ -349,7 +368,7 @@ details.cols .gt{margin-top:8px}
     <div id="cards" class="cards"></div>
     <div class="scroll" id="tblwrap" hidden><table id="tbl"><thead></thead><tbody></tbody></table></div>
     <p class="note" id="count"></p>
-    <p class="note">每一格都可以直接點進去修改。本頁不自動儲存，關閉前請先匯出。</p>
+    <p class="note">每一格都可以直接點進去修改。沒開「本機加密保存」時不會保存，關閉前請先匯出。</p>
   </section>
 </main>
 
@@ -2165,7 +2184,62 @@ $('nImp').onchange=async e=>{
   const pages=[];for(const f of fs)pages.push(notesFromMd(await f.text(),f.name));
   const r=importNotePages(pages);renderNotes();toast('匯入完成'+noteMsg(r).replace(/^；/,'：'));
 };
-addEventListener('beforeunload',e=>{if(rows.length||notesHaveContent()){e.preventDefault();e.returnValue=''}});
+/* ===== 本機加密保存（localStorage，AES-GCM，金鑰只留在這次開啟的記憶體裡） ===== */
+const LS_META='pl_meta_v1',LS_DATA='pl_data_v1';
+let lKey=null,lSalt=null,lLast='',lTime='';
+const ls={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v);return true}catch{return false}},del:k=>{try{localStorage.removeItem(k)}catch{}}};
+const b64=u8=>{let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const lState=()=>JSON.stringify({rows,cols:COLS,notes});
+async function lSave(force){
+  if(!lKey)return;const st=lState();if(!force&&st===lLast)return;
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},lKey,new TextEncoder().encode(st)));
+  if(ls.set(LS_DATA,JSON.stringify({iv:b64(iv),ct:b64(ct),t:Date.now()}))){lLast=st;lTime=new Date().toLocaleTimeString('zh-TW',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});lStatus()}
+  else{toast('本機保存失敗（瀏覽器儲存空間不足或被停用）')}
+}
+function lStatus(){
+  const on=!!lKey,has=!!ls.get(LS_DATA);
+  $('lsState').textContent=on?`已開啟・最後保存 ${lTime||'—'}`:has?'這台電腦有加密保存的資料（尚未解鎖）':'未開啟';
+  $('lsState').className='hint '+(on?'ok':'');$('lsOn').hidden=on;$('lsOff').hidden=!on&&!has;$('lsLock').hidden=!on;
+  $('lsBadge').hidden=!on;
+}
+$('lsOn').onclick=async()=>{
+  const p=$('lpw').value;if(p.length<6)return toast('請設定至少 6 個字的密碼');
+  if(ls.get(LS_DATA)&&!lKey)return toast('這台電腦已有加密保存的資料，請先在頁面最上方輸入密碼還原，或按「刪除本機資料」');
+  lSalt=crypto.getRandomValues(new Uint8Array(16));lKey=await deriveKey(p,lSalt);
+  if(!ls.set(LS_META,JSON.stringify({salt:b64(lSalt)}))){lKey=null;return toast('這個瀏覽器不允許本機保存')}
+  $('lpw').value='';await lSave(true);toast('已開啟本機加密保存：之後每幾秒自動保存，重開網頁輸入密碼即可還原');
+};
+$('lsOff').onclick=e=>{const b=e.currentTarget;
+  if(!b.dataset.armed){b.dataset.armed=1;b.textContent='再按一次確認刪除';setTimeout(()=>{delete b.dataset.armed;b.textContent='停止並刪除本機資料'},3000);return}
+  delete b.dataset.armed;b.textContent='停止並刪除本機資料';ls.del(LS_DATA);ls.del(LS_META);lKey=null;lLast='';$('restore').hidden=true;lStatus();toast('已刪除這台電腦上的保存資料（畫面上的資料還在，關閉前記得匯出）');
+};
+$('lsLock').onclick=async()=>{await lSave(true);lKey=null;rows=[];lastRow=null;notes={pages:[],cur:null};pending=[];showConflicts();render();showRestore();lStatus();toast('已保存並鎖定：畫面已清空，輸入密碼可以再打開')};
+function showRestore(){
+  const raw=ls.get(LS_DATA);if(!raw||lKey){$('restore').hidden=true;return}
+  let t='';try{t=new Date(JSON.parse(raw).t).toLocaleString('zh-TW',{hour12:false})}catch{}
+  $('rsTime').textContent=t;$('restore').hidden=false;setTimeout(()=>$('rpw').focus(),50);
+}
+async function doRestore(){
+  const p=$('rpw').value;if(!p)return;
+  try{
+    const meta=JSON.parse(ls.get(LS_META)||'{}'),d=JSON.parse(ls.get(LS_DATA)||'{}');const salt=unb64(meta.salt);
+    const key=await deriveKey(p,salt);
+    const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(d.iv)},key,unb64(d.ct)).catch(()=>{throw new Error('密碼錯誤')});
+    const st=JSON.parse(new TextDecoder().decode(pt));
+    if(rows.length||notesHaveContent()){snap('還原本機資料')}
+    rows=st.rows||[];if(st.cols&&st.cols.length)COLS=st.cols;notes=st.notes&&st.notes.pages?st.notes:{pages:[],cur:null};lastRow=null;
+    lKey=key;lSalt=salt;lLast=lState();lTime=new Date(d.t).toLocaleTimeString('zh-TW',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    $('rpw').value='';$('restore').hidden=true;renderCols();render();lStatus();toast(`已還原 ${rows.length} 位病人${notes.pages.length?`、${notes.pages.length} 頁筆記`:''}`);
+  }catch(err){$('rpw').select();toast('還原失敗：'+err.message)}
+}
+$('rsGo').onclick=doRestore;$('rpw').addEventListener('keydown',e=>{if(e.key==='Enter')doRestore()});
+$('rsLater').onclick=()=>{$('restore').hidden=true};
+setInterval(()=>{if(lKey)lSave()},3000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&lKey)lSave()});
+showRestore();lStatus();
+addEventListener('beforeunload',e=>{if(lKey){lSave();if(lState()===lLast)return}if(rows.length||notesHaveContent()){e.preventDefault();e.returnValue=''}});
 renderCols();render();
 }
 </script>
