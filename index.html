@@ -186,7 +186,7 @@ details.cols .gt{margin-top:8px}
 <body>
 <header>
   <h1>病人清單</h1>
-  <p><span style="opacity:.7">v46</span></p>
+  <p><span style="opacity:.7">v48</span></p>
   <span class="badge" title="本頁以 Content-Security-Policy 封鎖所有網路連線">離線・資料不離開這台電腦</span>
 </header>
 <nav class="tabs" role="tablist">
@@ -389,7 +389,8 @@ const INLINE={
 };
 const BLOCK={
   dx:'主要診斷|入院診斷|出院診斷|Active\\s*problems?|診斷|Diagnos[ie]s|Impression|Imp\\.?|Dx|Assessment|A',
-  dx2:'次要診斷|慢性疾病|慢性病|Inactive\\s*problems?|Underlying(?:\\s*diseases?)?|Comorbidit(?:y|ies)|Past\\s*(?:medical\\s*)?history|PMH|過去病史',
+  dx2:'次要診斷|慢性疾病|慢性病|Inactive\\s*problems?|Underlying(?:\\s*diseases?)?|Comorbidit(?:y|ies)',
+  pmh:'過去病史|既往病史|過去手術史|手術史|Past\\s*(?:medical\\s*)?history|Past\\s*surgical\\s*history|PMH|PSH|PHx',
   woundcare:'傷口照護|傷口護理|換藥方式|換藥|Wound\\s*care|Dressing(?:\\s*change)?',
   procplan:'預計處置|處置計畫|Procedure\\s*plan|Planned\\s*procedures?',
   o2:'氧氣使用|氧氣|氧療|O2\\s*therapy|Oxygen(?:\\s*therapy)?|O2',
@@ -409,11 +410,11 @@ const BLOCK={
   consult:'會診(?:紀錄|內容|結果)?|Consultations?|Consult(?:\\s*notes?)?',
   todo:'治療計畫|計畫|Plan|To-?do|待辦|P'
 };
-const APPEND=new Set(['wound','culture','lines','examres','consult']);
+const APPEND=new Set(['wound','culture','lines','examres','consult','pmh']);
 /* 以管路名稱開頭的行（不用標題）也歸到「管路」 */
 const IMG_LINE=/^\s*(?:[#*•·\-]+\s*)?(?:Chest\s*X-?ray|CXR|X-?ray|KUB|CTA?|MRI|MRA|Sono(?:graphy)?|Ultrasound|US|Echo(?:cardiography)?|Doppler|PET(?:-CT)?|Bone\s*scan|Angiography|Venography|Fistulography|Lymphoscintigraphy|電腦斷層|核磁共振|超音波|X光|胸部X光)(?![A-Za-z])[^:：\n]{0,60}[:：]\s*\S/i;
 const DEVICE=/^\s*(?:[#*•·\-]+\s*)?(?:Foley|NG\s*tube|NGT|NG|NJ|OGT|CVC|CVP|PICC|Port-?A|A-?line|Arterial\s*line|Chest\s*tube|Pig-?tail|J-?P|Hemovac|Penrose|Blake|Redivac|Trach(?:eostomy)?|ETT|Endotracheal|PCN|Double[\s-]*J|Cystostomy|Gastrostomy|PEG|尿管|導尿管|鼻胃管|中心靜脈導管|動脈導管|胸管|氣切管?|膽管引流)(?![A-Za-z])/i;   // 這些欄位遇到多行標題會合併並保留標題
-const STOP=/^\s*(?:[#*•·\-]+\s*)?[【\[＜<〈]?\s*(?:Brief\s*history|Clinical\s*findings?|Treatment\s*course|Problem\s*list|Problems?|開始時間|Chief\s*complaints?|CC|Present\s*illness|HPI|PI|History|Physical\s*exam(?:ination)?|PE|Lab(?:oratory)?(?:\s*data)?(?:\s*[(（][^)）]*[)）])?|檢驗報告|Vital\s*signs?|V\/S|Subjective|Objective|S|O|主訴|現病史|病史|身體檢查|理學檢查|檢驗|檢查|生命徵象|Hospital\s*course|Course)\s*[】\]＞>〉]?\s*(?:[:：]|$)/i;
+const STOP=/^\s*(?:[#*•·\-]+\s*)?[【\[＜<〈]?\s*(?:Brief\s*history|Clinical\s*findings?|Treatment\s*course|Allerg(?:y|ies)|Drug\s*allergy|過敏史?|藥物過敏|Family\s*history|FHx|家族史|Social\s*history|Personal\s*history|個人史|Travel\s*history|TOCC|Problem\s*list|Problems?|開始時間|Chief\s*complaints?|CC|Present\s*illness|HPI|PI|History|Physical\s*exam(?:ination)?|PE|Lab(?:oratory)?(?:\s*data)?(?:\s*[(（][^)）]*[)）])?|檢驗報告|Vital\s*signs?|V\/S|Subjective|Objective|S|O|主訴|現病史|病史|身體檢查|理學檢查|檢驗|檢查|生命徵象|Hospital\s*course|Course)\s*[】\]＞>〉]?\s*(?:[:：]|$)/i;
 const ALL_LABELS=Object.values(INLINE).concat(Object.values(BLOCK)).join('|');
 const ANY_LABEL=new RegExp('(?:^|[\\s|,，;；(（\\[【])(?:'+ALL_LABELS+')\\s*[】\\]]?\\s*[:：]','i');
 const LONE_LABEL=new RegExp('^\\s*(?:'+ALL_LABELS+')\\s*[:：]?\\s*$','i');
@@ -464,7 +465,7 @@ function labRegex(alias){
   // 頂層的「|」拆開：很短的名稱（Na、K、Mg、P…）要大小寫正確，長的不分大小寫
   const alts=[];let d=0,cur='';for(const ch of alias){if(ch==='('||ch==='[')d++;if(ch===')'||ch===']')d--;if(ch==='|'&&d===0){alts.push(cur);cur=''}else cur+=ch}alts.push(cur);
   const short=alts.filter(a=>a.replace(/\\./g,'').replace(/[^A-Za-z0-9]/g,'').length<=3),long=alts.filter(a=>!short.includes(a));
-  const tail='(?![A-Za-z])(?:\\s*[(（][A-Za-z\\-]{1,10}[)）]|\\s*\\/\\s*[A-Za-z][A-Za-z\\-]{1,7}(?![A-Za-z]))?(?:[ \\t]+(?:Whole[ \\t]*blood|Blood|Serum|Plasma|WB|Urine|血液|血清|血漿|全血))?(?:\\s+(?:was|is|of|level))?\\s*[:：=]?\\s*([<>]?\\d+(?:\\.\\d+)?)(?!\\.?\\d|\\s*(?:pcs?|tabs?|caps?|amps?|vials?|#|顆|粒|包|錠|天|days?|mg(?!\\s*\\/)|g(?!\\s*\\/)\\b|mcg(?!\\s*\\/)|ml(?!\\s*\\/)|cc|U(?!\\s*\\/)\\b|units?|hours?|hrs?|min)(?![A-Za-z]))(?:\\s*(\\*|↑|↓|\\(?[HL]\\)?(?![A-Za-z])))?';
+  const tail='(?![A-Za-z])(?:\\s*[(（][A-Za-z\\-]{1,10}[)）]|\\s*\\/\\s*[A-Za-z][A-Za-z\\-]{1,7}(?![A-Za-z]))?(?:[ \\t]+(?:Whole[ \\t]*blood|Blood|Serum|Plasma|WB|Urine|血液|血清|血漿|全血))?(?:\\s+(?:was|is|of|level))?\\s*[:：=]?\\s*(?:([HL]|\\*|↑|↓)[ \\t]+)?([<>]?\\d+(?:\\.\\d+)?)(?!\\.?\\d|\\s*(?:pcs?|tabs?|caps?|amps?|vials?|#|顆|粒|包|錠|天|days?|mg(?!\\s*\\/)|g(?!\\s*\\/)\\b|mcg(?!\\s*\\/)|ml(?!\\s*\\/)|cc|U(?!\\s*\\/)\\b|units?|hours?|hrs?|min)(?![A-Za-z]))(?:\\s*(\\*|↑|↓|\\(?[HL]\\)?(?![A-Za-z])))?';
   const res=[];
   if(long.length)res.push(new RegExp('(?<![A-Za-z])(?:'+long.join('|')+')'+tail,'i'));
   if(short.length)res.push(new RegExp('(?<![A-Za-z])(?:'+short.map(a=>/^[A-Za-z0-9]+$/.test(a)&&a!==a.toUpperCase()?a+'|'+a.toUpperCase():a).join('|')+')'+tail));
@@ -489,18 +490,10 @@ function refFlag(v,ref){
 function findLab(text,alias){
   let x=null;for(const re of labRegex(alias)){const m=text.match(re);if(m&&(!x||m.index<x.index))x=m}
   if(!x)return '';
-  let flag=x[2]?x[2].replace(/[()]/g,'').toUpperCase():'';
+  let flag=(x[3]||x[1])?(x[3]||x[1]).replace(/[()]/g,'').toUpperCase():'';
   findLab.meta=labMetaFrom(text.slice(x.index+x[0].length).split('\n')[0]);
-  if(!flag&&findLab.meta&&findLab.meta.ref){flag=refFlag(x[1],findLab.meta.ref)}
-  if(!flag&&false){
-    // 同一行後面有參考範圍（例如「3.4 mmol/L 3.5 - 5.1」）時，自己判斷 H／L
-    const rest=text.slice(x.index+x[0].length).split('\n')[0];
-    const g=rest.match(/^\s*(?:[A-Za-zμµ%\/^\d.×x]*[A-Za-zμµ%\/]+[A-Za-zμµ%\/^\d.]*\s+)?[(（\[]?\s*(\d+(?:\.\d+)?)\s*(?:-|–|~|～)\s*(\d+(?:\.\d+)?)\s*[)）\]]?/);
-    const v=parseFloat(x[1].replace(/[<>]/,''));
-    if(g&&!isNaN(v)){const lo=+g[1],hi=+g[2];if(lo<hi){if(v<lo)flag='L';else if(v>hi)flag='H'}}
-    else{const g2=rest.match(/^\s*(?:[A-Za-zμµ%\/^\d.]*[A-Za-zμµ%\/]+\S*\s+)?([<＜≦≤>＞≧≥])\s*=?\s*(\d+(?:\.\d+)?)/);if(g2&&!isNaN(v)){if(/[<＜≦≤]/.test(g2[1])&&v>+g2[2])flag='H';else if(/[>＞≧≥]/.test(g2[1])&&v<+g2[2])flag='L'}}
-  }
-  return x[1]+(flag?' '+flag:'');
+  if(!flag&&findLab.meta&&findLab.meta.ref){flag=refFlag(x[2],findLab.meta.ref)}
+  return x[2]+(flag?' '+flag:'');
 }
 const LAB_DICT=[
   ['eGFR','eGFR|GFR'],['Uric acid','Uric\\s*acid|UA'],['Cl','Cl|Chloride'],['Ca','Ca|Calcium'],['Mg','Mg|Magnesium'],['P','Phosphate|Phosphorus|IP|Pi|P(?=[ \\t]*\\t)'],
@@ -510,7 +503,7 @@ const LAB_DICT=[
   ['PT','PT'],['INR','INR|PT-?INR'],['aPTT','aPTT|APTT'],['D-dimer','D-?dimer'],['Fibrinogen','Fibrinogen'],
   ['PCT','PCT|Procalcitonin'],['ESR','ESR'],['Ferritin','Ferritin'],['Prealbumin','Prealbumin|PAB'],['Total protein','T-?Pro|Total\\s*protein|TP'],
   ['Zinc','Zinc|Zn'],['Vit D','25-?OH\\s*Vit(?:amin)?\\s*D|Vit(?:amin)?\\s*D'],['TG','TG|Triglycerides?'],['Cholesterol','T-?CHO|Total\\s*cholesterol|Cholesterol'],
-  ['LDL','LDL-?C?'],['HDL','HDL-?C?'],['TSH','TSH'],['Free T4','Free\\s*T4|FT4'],['Hct','Hct|HCT|Hematocrit'],['MCV','MCV'],
+  ['LDL','LDL-?C?'],['HDL','HDL-?C?'],['TSH','TSH'],['Free T4','Free\\s*T4|FT4'],['RBC','RBC|Erythrocytes?'],['Hct','Hct|HCT|Hematocrit'],['MCV','MCV'],['MCH','MCH(?!C)'],['MCHC','MCHC'],['RDW','RDW(?:-?CV)?'],['Retic','Retic(?:ulocytes?)?'],['Baso','Baso(?:phils?)?'],
   ['Mono','Mono(?:cytes?)?'],['Eos','Eos(?:inophils?)?'],['Ammonia','NH3|Ammonia'],['Osm','Osm(?:olality)?'],['Vanco trough','Vanco(?:mycin)?\\s*trough']
 ];
 function dictLabs(have){const hs=new Set(have.map(c=>c.label.toLowerCase()));return LAB_DICT.filter(([n])=>!hs.has(n.toLowerCase())).map(([n,a])=>({key:'d_'+n.replace(/[^A-Za-z0-9]/g,'').toLowerCase(),label:n,parts:[[n,a]]}))}
@@ -1091,11 +1084,12 @@ let COLS=[
   {g:'Daily progress',key:'progress',label:'Daily progress',w:60,sz:'l'},
   {g:'診斷',key:'dx',label:'主要診斷 (Active problem)',w:36,sz:'l',alt:['診斷']},
   {g:'診斷',key:'dx2',label:'次要診斷／慢性病 (Inactive)',w:28,sz:'l',opt:1},
+  {g:'診斷',key:'pmh',label:'過去病史',w:30,sz:'l',opt:1,alt:['過去病史']},
   {g:'診斷',key:'chronic',label:'慢性病控制',w:28,sz:'l',opt:1},
   {g:'糖尿病／血糖',key:'dm',label:'糖尿病／血糖控制',w:30,sz:'l',opt:1},
   {g:'糖尿病／血糖',key:'bs',label:'血糖紀錄',w:36,sz:'l',opt:1},
-  {g:LAB,key:'cbc',label:'CBC',w:30,sz:'m',parts:[['WBC','WBC'],['Hb','Hb|Hgb'],['PLT','PLT|Plt']]},
-  {g:LAB,key:'diff',label:'DC',w:24,sz:'m',parts:[['Seg','Seg|Neutrophils?|Neut'],['Band','Band'],['Lym','Lym|Lymphocytes?']]},
+  {g:LAB,key:'cbc',label:'CBC',w:30,sz:'m',parts:[['WBC','WBC|Leukocytes?'],['Hb','Hb|Hgb|Hemoglobin|Haemoglobin'],['PLT','PLT|Plt|Platelets?']]},
+  {g:LAB,key:'diff',label:'DC',w:24,sz:'m',parts:[['Seg','Seg(?:ment)?|Neutrophils?|Neut|NEU'],['Band','Band'],['Lym','Lym(?:ph)?|Lymphocytes?|LYM']]},
   {g:LAB,key:'crp',label:'CRP',w:12,parts:[['CRP','hs-?CRP|CRP']]},
   {g:LAB,key:'na',label:'Na',w:11,parts:[['Na','Na|Sodium']]},
   {g:LAB,key:'k',label:'K',w:11,parts:[['K','K|Potassium']]},
@@ -1167,7 +1161,7 @@ const qVal=()=>($('q')&&$('q').value)||'';
 const shown=()=>rows.map((r,i)=>[r,i,qScore(r,qVal())]).filter(x=>x[2]>0).sort((a,b)=>qVal()?b[2]-a[2]:0);
 const vis=()=>COLS.filter(c=>c.show&&(!$('hideEmpty').checked||filled(c)));
 const labs=()=>COLS.filter(c=>c.parts);
-const DEF_META={WBC:['10^3/uL','4.0–10.0'],Hb:['g/dL','12–16'],PLT:['10^3/uL','150–400'],Seg:['%','40–75'],Band:['%','0–5'],Lym:['%','20–45'],Mono:['%','2–10'],Eos:['%','0–6'],Hct:['%','36–48'],MCV:['fL','80–100'],
+const DEF_META={RBC:['10^6/uL','3.8–5.5'],MCH:['pg','27–33'],MCHC:['g/dL','31–36'],RDW:['%','11.5–14.5'],Baso:['%','0–1'],WBC:['10^3/uL','4.0–10.0'],Hb:['g/dL','12–16'],PLT:['10^3/uL','150–400'],Seg:['%','40–75'],Band:['%','0–5'],Lym:['%','20–45'],Mono:['%','2–10'],Eos:['%','0–6'],Hct:['%','36–48'],MCV:['fL','80–100'],
   CRP:['mg/dL','<0.5'],Na:['mmol/L','136–145'],K:['mmol/L','3.5–5.1'],Cl:['mmol/L','98–107'],Ca:['mg/dL','8.6–10.3'],Mg:['mg/dL','1.7–2.6'],P:['mg/dL','2.5–4.5'],
   BUN:['mg/dL','7–20'],Cr:['mg/dL','0.6–1.2'],eGFR:['mL/min/1.73m²','>60'],'Uric acid':['mg/dL','3.5–7.2'],
   GOT:['U/L','<40'],GPT:['U/L','<40'],ALP:['U/L','40–130'],GGT:['U/L','<50'],'T-bil':['mg/dL','0.2–1.2'],'D-bil':['mg/dL','<0.3'],Amylase:['U/L','<100'],Lipase:['U/L','<60'],LDH:['U/L','<250'],CK:['U/L','<200'],
@@ -1769,7 +1763,7 @@ function pickGroups(){
   const L=k=>{const c=COLS.find(c=>c.key===k);return c?c.label.replace(/\s*[（(].*$/,'').trim():k};
   const G=[
     ['基本',[['mrn','病歷號'],['name','姓名'],['age','年齡'],['sex','性別'],['bed','床號'],['vs','主治'],['admit','住院日期'],['dcdate','預計出院']]],
-    ['病情',[['dx','Active problem'],['dx2','Underlying'],['chronic','慢性病控制'],['dm','糖尿病／血糖'],['bs','血糖紀錄'],['wound','Wound'],['woundcare','傷口照護'],['lines','管路／Drainage'],['o2','氧氣'],['diet','飲食']]],
+    ['病情',[['dx','Active problem'],['dx2','Underlying'],['pmh','過去病史'],['chronic','慢性病控制'],['dm','糖尿病／血糖'],['bs','血糖紀錄'],['wound','Wound'],['woundcare','傷口照護'],['lines','管路／Drainage'],['o2','氧氣'],['diet','飲食']]],
     ['治療',[['abx','Antibiotics'],['culture','Culture'],['meds','藥物'],['pain','Pain control'],['consult','會診'],['op','已完成手術'],['opplan','預計手術'],['procplan','預計處置']]],
     ['檢查',[['__lab','抽血（自動拆項目）'],['examres','影像'],['exam','預計檢查']]],
     ['其他',[['progress','Daily progress'],['tasks','待辦事項'],['todo','Plan'],['resp','主責']]]
