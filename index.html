@@ -237,7 +237,7 @@ details.cols .gt{margin-top:8px}
 <body>
 <header>
   <h1>病人清單</h1>
-  <p><span style="opacity:.7">v52</span></p>
+  <p><span style="opacity:.7">v53</span></p>
   <span class="badge" title="本頁以 Content-Security-Policy 封鎖所有網路連線">離線・資料不離開這台電腦</span>
 </header>
 <nav class="tabs" role="tablist">
@@ -670,6 +670,8 @@ function imgLine(o){
   const h=[o.mod,o.part].filter(Boolean).join(' ');
   return (o.d?mmdd(o.d)+' ':'')+(h&&o.res?h+': '+o.res:h&&!o.mod?h+':':h||o.res||'');
 }
+/* 比對重複用：忽略大小寫、空白、結尾標點 */
+const dupKey=t=>String(t||'').toLowerCase().replace(/[\s\u3000]+/g,'').replace(/[.。,，;；]+$/,'');
 /* ---- 藥物：每行「藥名｜目前劑量｜開始~停止｜開始劑量 → MM/DD 新劑量 …」 ---- */
 function readMeds(t,today){
   return String(t||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{
@@ -688,7 +690,7 @@ const ROUTE_RE=/^(?:PO|IV|IVD|IVDRIP|IVP|IVF|IVA|IM|SC|SQ|SL|ID|IH|INH|NEB|TOP|E
 const INSTR_RE=/^(?:飯前|飯後|睡前|空腹|隨餐|飯中|必要時|PRN)$/i;
 const UNIT_ONLY=/^(?:粒|顆|錠|包|支|瓶|袋|片|滴|噴|格|條|管|劑|ml|mL|cc|mg|g|mcg|U|IU|tabs?|caps?|amps?|vials?|pcs?|bags?|puffs?|units?)$/i;
 const QTY_RE=/^(\d+(?:\.\d+)?(?:\/\d+)?)\s*(粒|顆|錠|包|支|瓶|袋|片|滴|噴|格|條|管|劑|ml|mL|cc|mg|g|mcg|U|IU|tabs?|caps?|amps?|vials?|pcs?|bags?|puffs?|units?)?$/i;
-const MED_HDR=/藥品名稱|單次劑量|開始結束|執行次數|輸注|開立|CKRT|磨粉|研究案號|特殊用藥|健保身分|合併用藥|超過劑量/;
+const MED_HDR=/病歷號|床號|姓名[:：]|藥品名稱|單次劑量|開始結束|執行次數|輸注|開立|CKRT|磨粉|研究案號|特殊用藥|健保身分|合併用藥|超過劑量/;
 function parseMedList(text,today){
   const lines=String(text).split('\n').filter(l=>!MED_HDR.test(l));
   const T=lines.flatMap(l=>l.split(/\t+|\s{2,}/)).map(t=>t.trim()).filter(t=>t&&!/^(?:健保|自費|自備|速|指示|移除)$/.test(t)&&!/^\/\//.test(t));
@@ -718,9 +720,11 @@ function parseMedList(text,today){
 function mergeMeds(a,b,today){
   const A=readMeds(a,today);
   for(const m of readMeds(b,today)){
-    const e=A.find(x=>x.name.toLowerCase()===m.name.toLowerCase()&&(!x.stop||!m.start||x.stop>=m.start));
+    const same=A.find(x=>dupKey(x.name)===dupKey(m.name)&&dupKey(x.dose)===dupKey(m.dose)&&(!m.start||x.start===m.start||!x.start)&&(!m.stop||x.stop===m.stop));
+    if(same){if(m.start&&!same.start)same.start=m.start;if(m.stop&&!same.stop)same.stop=m.stop;continue}
+    const e=A.find(x=>dupKey(x.name)===dupKey(m.name)&&(!x.stop||!m.start||x.stop>=m.start));
     if(!e){A.push(m);continue}
-    if(m.dose&&m.dose!==e.dose){e.hist.push({d:m.start||today,dose:m.dose});e.dose=m.dose}
+    if(m.dose&&dupKey(m.dose)!==dupKey(e.dose)){e.hist.push({d:m.start||today,dose:m.dose});e.dose=m.dose}
     if(m.start&&(!e.start||m.start<e.start))e.start=m.start;if(m.stop)e.stop=m.stop;
   }
   return writeMeds(A);
@@ -756,8 +760,13 @@ function mergeDated(oldT,newT,today,multi){
 /* 檢查結果：每行一筆，前面加日期，合併時去重 */
 function mergeLines(oldT,newT,today){
   const all=String(oldT||'').split('\n').concat(String(newT||'').split('\n')).map(l=>l.trim()).filter(Boolean);
-  const seen=new Set(),out=[];
-  for(const l of all){if(seen.has(l))continue;seen.add(l);const x=l.match(DATED_LINE);out.push([x?normDate(x[1],today)||'':'',l])}
+  const out=[];
+  for(const l of all){
+    const x=l.match(DATED_LINE),d=x?normDate(x[1],today)||'':'',body=dupKey(x&&d?x[2]:l);
+    const e=out.find(o=>o[2]===body&&(o[0]===d||!o[0]||!d||body.length>=12));
+    if(e){if(d&&!e[0]){e[0]=d;e[1]=l}continue}
+    out.push([d,l,body]);
+  }
   return out.sort((a,b)=>b[0].localeCompare(a[0])).map(x=>x[1]).join('\n');
 }
 function datePrefix(l,d){
@@ -769,7 +778,7 @@ function datePrefix(l,d){
 }
 /* 抽血：每一行找數值，日期取「同一行的日期」或「前面的 Lab(日期)／採檢日期 標題」，都沒有就用今天 */
 function parseLabsDated(text,labs,today){
-  const out={},meta={};let cur='',prev='';
+  const out={},meta={},guess={};const L0=h=>h.map(x=>x[0].key);let cur='',prev='';
   const segs=String(text).split('\n').flatMap(l=>l.length>140?l.split(/(?<=[.。;；])\s+/):[l]);
   for(const line of segs){
     const before=prev;if(line.trim())prev=line;
@@ -777,14 +786,14 @@ function parseLabsDated(text,labs,today){
     for(const L of labs){const got=L.parts.map(([nm,al])=>{const v=findLab(line,al);if(v&&findLab.meta){(meta[L.key]=meta[L.key]||{})[nm]=meta[L.key][nm]||findLab.meta}return [nm,v]}).filter(p=>p[1]);if(got.length)hits.push([L,got])}
     const d=(allDates(line,today)[0])||'';
     if(!hits.length){if(d&&/lab|檢驗|採檢|採血|抽血|報告|collect|^[\s\d\/\-.年月日:：()（）]+$/i.test(line)&&!/住院|入院|出院|手術|admi|discharge|OP|EDD/i.test(line+' '+(/^[\s\d\/\-.年月日:：()（）]+$/.test(line)?before:'')))cur=d;continue}
-    const date=d||cur||today;
+    const date=d||cur||today;if(!d&&!cur)for(const k of L0(hits))guess[k]=1;
     for(const [L,got] of hits){
       const val=L.parts.length===1?got[0][1]:got.map(([nm,v])=>nm+' '+v).join(' / ');
       const m=out[L.key]||(out[L.key]=new Map());
       m.set(date,m.has(date)&&L.parts.length>1?mergeParts(m.get(date),val):val);
     }
   }
-  const r={};for(const k in out)r[k]=writeDated(out[k]);if(Object.keys(meta).length)r.__labmeta=meta;return r;
+  const r={};for(const k in out)r[k]=writeDated(out[k]);if(Object.keys(meta).length)r.__labmeta=meta;if(Object.keys(guess).length)r.__labguess=guess;return r;
 }
 function parseLabs(text,labs){
   const r={};
@@ -897,7 +906,7 @@ function parseOne(text,today,labs){
   if(r.bs)r.bs=writeBS(readBS(r.bs,today));
   Object.assign(r,Object.fromEntries(Object.entries(narrativeExtras(text,today)).filter(([k])=>!r[k])));
   let isMedList=false;
-  if(!r.meds&&(/藥品名稱|單次劑量/.test(text)||(text.match(/\n\s*(?:QD|BID|TID|QID|HS|Q\d+H)\b/gi)||[]).length>=2)){const ml=parseMedList(text,today);if(ml){r.meds=writeMeds(ml);isMedList=true}}
+  if(!r.meds&&(/藥品名稱|單次劑量/.test(text)||(text.match(/\n\s*(?:QD|BID|TID|QID|HS|Q\d+H)\b/gi)||[]).length>=2||/(?:^|[\t ])(?:QD|QOD|BID|TID|QID|HS|QN|STAT|Q\d+H)[\t ]+(?:PO|IV|IVD|IVP|IM|SC|SL|TOP|EXT|INH|NEB|PR|NG)\b[^\n]*\d{4}-\d{1,2}-\d{1,2}/im.test(text))){const ml=parseMedList(text,today);if(ml){r.meds=writeMeds(ml);isMedList=true}}
   const img=imagingFromNarrative(text,today);
   if(img)r.examres=r.examres?mergeLines(r.examres,img,today):img;
   if(!isMedList)Object.assign(r,parseLabsDated(text,labs||[],today));
@@ -1310,22 +1319,31 @@ function guessPatient(text){
   if(byBed.length===1)return [byBed[0],'床號 '+byBed[0].bed];
   return null;
 }
+const labVal=v=>dupKey(String(v||'').replace(/\s+[HL]\b/g,''));
+let applyLog={chg:new Set(),dup:new Set()};
 function apply(ex,n){
+  const guess=n.__labguess||{};delete n.__labguess;
   for(const k in n){
-    if(!n[k]||(['mrn','bed','name'].includes(k)&&ex[k]&&!(k==='name'&&NOT_NAME.test(String(ex.name).trim()))))continue;
-    const c=COLS.find(c=>c.key===k);
-    if(c&&c.parts)ex[k]=mergeDated(ex[k],addFlags(c,n[k]),today(),c.parts.length>1);
-    else if(k==='examres')ex[k]=mergeLines(ex[k],n[k],today());
-    else if(k==='meds')ex[k]=mergeMeds(ex[k],n[k],today());
-    else ex[k]=n[k];
+    if(k.startsWith('__'))continue;const before=ex[k];applyOne(ex,n,k,guess);
+    if(n[k]&&!HEAD_KEYS.includes(k))(String(before||'')===String(ex[k]||'')&&before?applyLog.dup:applyLog.chg).add(k);
   }
+}
+function applyOne(ex,n,k,guess){
+  if(guess[k]&&ex[k]){const old=readDated(ex[k],today()),nw=readDated(n[k],today());const latest=[...old.keys()].filter(d=>d[0]!=='~').sort().pop();
+    if(latest&&[...nw.values()].every(v=>labVal(v)===labVal(old.get(latest))))return}
+  if(!n[k]||(['mrn','bed','name'].includes(k)&&ex[k]&&!(k==='name'&&NOT_NAME.test(String(ex.name).trim()))))return;
+  const c=COLS.find(c=>c.key===k);
+  if(c&&c.parts)ex[k]=mergeDated(ex[k],addFlags(c,n[k]),today(),c.parts.length>1);
+  else if(k==='examres')ex[k]=mergeLines(ex[k],n[k],today());
+  else if(k==='meds')ex[k]=mergeMeds(ex[k],n[k],today());
+  else ex[k]=n[k];
 }
 function merge(list,forced){
   let add=0,upd=0,skip=0;
   for(const n of list){
     const ex=forced||findMatch(n);
     if(ex){apply(ex,n);upd++;lastRow=ex}
-    else if(n.mrn||n.bed||n.name){rows.push(lastRow={...n});add++}
+    else if(n.mrn||n.bed||n.name){delete n.__labguess;rows.push(lastRow={...n});add++}
     else skip++;
   }
   return [add,upd,skip];
@@ -1357,12 +1375,15 @@ $('parse').onclick=()=>{snap('解析貼上的內容');
   }
   if(forced&&list.length>1){if(v==='new')rows.pop();return toast(`這段抓到 ${list.length} 位病人，指定病人時一次只能貼一位；請改成「自動判斷」`)}
   if(forced&&list.length===1)list=[Object.fromEntries(Object.entries(list[0]).filter(([k])=>v==='new'||!['mrn','bed','name'].includes(k)||!forced[k]))];
+  applyLog={chg:new Set(),dup:new Set()};
   const [a,u,sk]=merge(list,forced);$('target').value='auto';render();
-  const got=list.length===1?Object.keys(list[0]).map(k=>COLS.find(c=>c.key===k)).filter(c=>c&&!HEAD_KEYS.includes(c.key)).map(c=>c.label.replace(/[（(].*$/,'').trim()):[];
-  const gl=got.length?`：${got.join('、')}`:'（沒有抓到新的欄位）';
+  const lbl=k=>{const c=COLS.find(c=>c.key===k);return c?c.label.replace(/[（(].*$/,'').trim():''};
+  const got=list.length===1?(u||forced?[...applyLog.chg]:Object.keys(list[0])).filter(k=>!HEAD_KEYS.includes(k)).map(lbl).filter(Boolean):[];
+  const dl=[...applyLog.dup].filter(k=>!applyLog.chg.has(k)).map(lbl).filter(Boolean);
+  const gl=(got.length?`：${got.join('、')}`:'（沒有新的內容）')+(dl.length?`；重複內容已略過：${dl.join('、')}`:'');
   if(forced)return toast(`${found?'在文字中找到'+found+'，':''}已更新「${who(forced)||'新病人'}」${gl}`);
   if(list.length===1&&u===1)return toast(`已更新「${who(lastRow)}」${gl}`);
-  toast(`新增 ${a} 位、更新 ${u} 位${readm?`（其中 ${readm} 位原本已出院，已移回「住院中」）`:''}${sk?`；有 ${sk} 段找不到是哪位病人（沒有病歷號／床號／姓名），請在「這段屬於」選病人後再按一次`:'。請在下方「目前對象」或總整區核對'}`);
+  toast(`新增 ${a} 位、更新 ${u} 位${applyLog.dup.size&&list.length>1?'（重複的內容已自動略過）':''}${readm?`（其中 ${readm} 位原本已出院，已移回「住院中」）`:''}${sk?`；有 ${sk} 段找不到是哪位病人（沒有病歷號／床號／姓名），請在「這段屬於」選病人後再按一次`:'。請在下方「目前對象」或總整區核對'}`);
 };
 document.querySelector('.mtabs').addEventListener('click',e=>{
   const b=e.target.closest('button[data-m]');if(!b)return;
